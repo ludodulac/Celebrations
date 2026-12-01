@@ -94,6 +94,26 @@ function projectBlock(block,blockedIds,depth=0,context={}){
  return result;
 }
 
+// Translated blocks inherit canonical restrictions by stable block id.
+export function inheritBlockPolicies(blocks,source){
+ const policies=new Map();
+ const walk=(items,parent)=>{for(const b of items||[]){
+  if(!b||typeof b!=='object')continue;
+  const policy=parent??(own(b,'accessPolicy')?{value:b.accessPolicy}:null);
+  if(policy&&typeof b.id==='string')policies.set(b.id,policy.value);
+  for(const col of b.columns||[])walk(col,policy);
+ }};
+ walk(source,null);
+ const apply=items=>(items||[]).map(b=>{
+  if(!b||typeof b!=='object')return b;
+  const next={...b};
+  if(policies.has(b.id))next.accessPolicy=policies.get(b.id);
+  if(Array.isArray(b.columns))next.columns=b.columns.map(apply);
+  return next;
+ });
+ return apply(blocks);
+}
+
 export function projectPublicPage(page,blockedIds=[],context={}){
  if(!eligiblePublicPage(page))return null;
  const projected={
