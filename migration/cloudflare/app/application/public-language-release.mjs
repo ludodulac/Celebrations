@@ -68,7 +68,19 @@ export function projectPublishedLanguage(snapshot,published,requestUrl,availabil
  const requested=languageFromUrl(requestUrl);
  const selected=selectLanguage(registry,requested);
  const releases={...(published?.privateTranslationReleases||{}),...(published?.translationReleases||{})};
- const mapPages=pages=>(pages||[]).map(page=>localizedPublishedPage(page,registry,selected.languageId,releases)).filter(Boolean);
+ // Public snapshots have already removed restricted blocks. Recover canonical
+ // policies only for pages that survived the public eligibility projection.
+ const canonicalPages=new Map();
+ for(const record of [published?.shared,...Object.values(published?.drafts||{})]){
+  for(const page of [...(record?.pages||[]),...(record?.spaces||[]).flatMap(space=>space.pages||[])])
+   canonicalPages.set(String(page.id),page);
+ }
+ const mapPages=pages=>(pages||[]).map(page=>{
+  const canonical=canonicalPages.get(String(page.id));
+  const localized=localizedPublishedPage(page,registry,selected.languageId,releases);
+  if(localized&&canonical)localized.blocks=inheritBlockPolicies(localized.blocks,canonical.blocks,{});
+  return localized;
+ }).filter(Boolean);
  const shared={...snapshot.shared,pages:mapPages(snapshot.shared?.pages)};
  const record=snapshot.record?{...snapshot.record,
   pages:mapPages(snapshot.record.pages),
