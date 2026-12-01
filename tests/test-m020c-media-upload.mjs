@@ -10,7 +10,7 @@ test('MP3 progress remains below success until server acknowledgement; rejected 
    upload={};status=success?200:413;response=success?{ok:true,item:{id:'mp3',name:'Chant.mp3'},revision:4}:{ok:false,error:'Fichier trop volumineux'};
    open(){}send(){pending=this;this.upload.onprogress({lengthComputable:true,loaded:10,total:10})}
   }
-  const api=new Function('XMLHttpRequest','mediaUploadFeedback',`let globalMedia=[],serverRevision=null;${upload};return {uploadToMediaServer,items:()=>globalMedia}`)(XHR,(...args)=>feedback.push(args));
+  const api=new Function('XMLHttpRequest','mediaUploadFeedback',`let globalMedia=[],mediaRevision=null;const MAX_MP3_UPLOAD=200_000_000,MP3_SINGLE_REQUEST=25_000_000;${upload};return {uploadToMediaServer,items:()=>globalMedia}`)(XHR,(...args)=>feedback.push(args));
   const file=new File(['MP3'],'Chant.mp3',{type:'audio/mpeg'});
   const promise=api.uploadToMediaServer(file,p=>progress.push(p));
   assert.deepEqual(api.items(),[]);assert.deepEqual(progress,[99]);assert.match(feedback[0][1],/Vérification/);
