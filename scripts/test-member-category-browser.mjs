@@ -98,7 +98,7 @@ try{
    if(u.origin!==HOST)return route.abort();
    if(u.pathname==='/__editor/voir-le-site')return route.fulfill({contentType:'text/html',body:html});
    if(u.pathname==='/api/editor-publication')return route.fulfill({json:published});
-   if(u.pathname==='/api/member-account')return route.fulfill({json:profile==='anonymous'?{}:{expires_at:expiry}});
+   if(u.pathname==='/api/member-account')return route.fulfill({json:profile==='anonymous'?{}:{ok:true,expires_at:expiry}});
    if(u.pathname==='/api/participant/celebration-blocks'){
     const response=await routeMemberAdminWorkerRequest(new Request(req.url(),{headers:profile==='anonymous'?{}:{cookie:'__Host-celebrations_member='+'a'.repeat(64)}}),apiEnv);
     const expected=profile==='not-enrolled'?404:profile==='anonymous'?401:200;
