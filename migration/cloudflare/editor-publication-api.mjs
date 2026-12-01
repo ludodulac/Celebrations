@@ -278,9 +278,14 @@ function restrictedMediaSources(state,published){
    for(const space of draft?.spaces||[])pages.push(...(space?.pages||[]));
   }
   for(const page of pages){
-   if(eligiblePublicPage(page)&&!page.spaceId)continue;
    const scanned=new Map();
-   scanBlocks(page?.blocks,scanned,null,'');
+   if(eligiblePublicPage(page)&&!page.spaceId){
+    const walk=blocks=>{for(const block of blocks||[]){
+     if(block?.accessPolicy&&block.accessPolicy.mode!=='PUBLIC')scanBlocks([block],scanned,null,'');
+     else if(block?.kind==='section')for(const col of block.columns||[])walk(col);
+    }};
+    walk(page.blocks);
+   }else scanBlocks(page?.blocks,scanned,null,'');
    for(const m of scanned.values())restricted.add(m.src);
   }
  }
