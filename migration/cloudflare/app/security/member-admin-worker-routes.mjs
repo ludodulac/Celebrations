@@ -14,6 +14,7 @@ import {createCanonicalPrivateLoaders} from '../persistence/private-canonical-co
 import {readEditorSnapshot} from '../adapters/editor-r2-repository.mjs';
 import {resolveVerifiedMember,loadTrustedGrants} from './member-private-access.mjs';
 import {projectPublicPage,privatePublicationIds} from '../domain/editor-public-projection-security.mjs';
+import {createPreparedLanguageRegistry,resolvePageTranslation} from '../domain/editor-localization.mjs';
 import {canAccessPolicy} from '../domain/member-access.mjs';
 import {mayUseIsolatedMemberApi} from './editor-route-policy.mjs';
 
@@ -83,7 +84,13 @@ export async function routeMemberAdminWorkerRequest(request,env,{
         if(!published||published.celebrationVisibility?.[celebrationId]!=='published')return denied(404,'Introuvable');
         if(!canAccessPolicy(published.celebrationAccessPolicies?.[celebrationId]??{mode:'PUBLIC'},context))return denied(404,'Introuvable');
         const blocked=privatePublicationIds(state,published);
-        const pages=(published.drafts?.[celebrationId]?.pages||[]).map(page=>projectPublicPage(page,blocked,context)).filter(Boolean);
+        const registry=createPreparedLanguageRegistry(published.languageRegistry);
+        const pages=(published.drafts?.[celebrationId]?.pages||[]).map(page=>{
+          if(!projectPublicPage(page,blocked))return null;
+          const variant=resolvePageTranslation(page,registry,selectedLanguage);
+          if(!variant)return null;
+          return projectPublicPage({...page,blocks:variant.content.blocks},blocked,context);
+        }).filter(Boolean);
         return new Response(request.method==='HEAD'?null:JSON.stringify({pages}),{headers:{...securityHeaders,'content-type':'application/json; charset=utf-8'}});
       }catch{return denied(503,'Service indisponible')}
     }
