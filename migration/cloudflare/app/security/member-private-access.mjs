@@ -51,7 +51,7 @@ export async function resolveVerifiedMember(request, env) {
 // Security read view of proposed M007-A tables. M008-B retains ownership of
 // writes/schema; its adapter can replace these SELECT implementations once ready.
 // Every grant is resolved afresh for each request (no stale cross-user cache).
-async function loadTrustedGrants(db, principal, space, celebrationId) {
+export async function loadTrustedGrants(db, principal, space, celebrationId) {
   const rows = await db.prepare(
     'SELECT t.id AS type_id, t.disabled AS disabled ' +
     'FROM celebrations_directory_person_types pt ' +
@@ -145,7 +145,7 @@ async function evaluate(request, env, {pageId, loadPublishedPage, loadPublishedS
     const policy=await loadPublishedCelebrationPolicy(String(page.celebrationId));
     if(!policy || !canAccessPolicy(policy,context))return null;
   }
-  return {page, space, personId: principal.id};
+  return {page, space, context, personId: principal.id};
 }
 
 // The ONLY HTTP-facing page wrapper: authorize before calling render.
