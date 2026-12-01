@@ -224,18 +224,25 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   card.append(n('h3','Inscriptions de '+(data.person.givenName||data.person.emailNormalized)),b('Modifier',()=>void editPerson(id)),b('Fermer',()=>card.remove()));
   const stateLabel={not_invited:'Invitation à préparer',invited:'Invitation à activer',active:'Compte activé',revoked:'Accès révoqué'};
   const access=n('p','Accès : '+(stateLabel[data.access?.status]||'Invitation à préparer'));access.setAttribute('role','status');card.append(access);
-  const languageSelect=select([['fr','Français'],['en','English'],['es','Español'],['de','Deutsch'],['pt','Português'],['it','Italiano'],['ar','العربية'],['zh','中文']]);
   if(data.access?.status!=='active'){
-   const invite=b(data.access?.status==='invited'?'Renvoyer l’invitation':'Préparer et envoyer l’invitation',async()=>{
-    const checked=await adminDialog(doc,{title:'Vérification administrative',message:'Confirmez que vous autorisez précisément cette personne et avez vérifié son identité indépendamment de la seule adresse e-mail.',confirm:'Confirmer et inviter'});
+   const invite=b(data.access?.status==='invited'?'Renouveler le lien d’activation':'Générer le lien d’activation',async()=>{
+    const checked=await adminDialog(doc,{title:'Vérification administrative',message:'Confirmez que vous autorisez précisément cette personne et avez vérifié son identité indépendamment de la seule adresse e-mail.',confirm:'Générer le lien'});
     if(!checked)return;
+    let link='';
     await run(async()=>{
-     const response=await call({method:'POST',action:'invite_member',personId:id,verified:true,language:languageSelect.value});
-     const mail=response.result?.mail;
-     if(mail!=='sent'&&mail!=='not_required')throw Error(mail==='unconfigured'?'Invitation préparée, mais aucun e-mail envoyé : Brevo n’est pas encore configuré.':'Invitation préparée, mais envoi non confirmé. Vérifiez Brevo avant de réessayer.');
-    },'Invitation envoyée.');await showAssignments(id);
+     const response=await call({method:'POST',action:'invite_member',personId:id,verified:true});
+     const result=response.result??response;
+     if(result.status==='active')return;
+     if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email)throw Error('Lien indisponible');
+     link=doc.location.origin+'/?page=member-area#activate='+result.activationToken+'&email='+encodeURIComponent(result.email);
+    },'Invitation préparée.');
+    await showAssignments(id);
+    if(link){
+     const current=people.querySelector('.m019-assignments');
+     if(current){const field=input();field.value=link;field.readOnly=true;current.append(label('Lien personnel valable 24 heures — à transmettre uniquement à cette personne',field),b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);status.textContent='Lien copié.'}catch{field.select();status.textContent='Sélectionnez et copiez le lien.'}}));}
+    }
    });
-   card.append(label('Langue de l’e-mail',languageSelect),invite);
+   card.append(invite);
   }
   if(data.access?.status==='active'||data.access?.status==='invited'){
    card.append(b('Révoquer l’accès',async()=>{
