@@ -95,19 +95,17 @@ function projectBlock(block,blockedIds,depth=0,context={}){
 }
 
 // Translated blocks inherit canonical restrictions by stable block id.
-export function inheritBlockPolicies(blocks,source){
- const policies=new Map();
- const walk=(items,parent)=>{for(const b of items||[]){
+export function inheritBlockPolicies(blocks,source,context={}){
+ const denied=new Set();
+ const walk=(items,parentDenied=false)=>{for(const b of Array.isArray(items)?items:[]){
   if(!b||typeof b!=='object')continue;
-  const policy=parent??(own(b,'accessPolicy')?{value:b.accessPolicy}:null);
-  if(policy&&typeof b.id==='string')policies.set(b.id,policy.value);
-  for(const col of b.columns||[])walk(col,policy);
+  const blocked=parentDenied||!canAccessBlock(b,context);
+  if(blocked&&typeof b.id==='string')denied.add(b.id);
+  for(const col of Array.isArray(b.columns)?b.columns:[])walk(col,blocked);
  }};
- walk(source,null);
- const apply=items=>(items||[]).map(b=>{
-  if(!b||typeof b!=='object')return b;
+ walk(source);
+ const apply=items=>(Array.isArray(items)?items:[]).filter(b=>b&&!denied.has(b.id)&&canAccessBlock(b,context)).map(b=>{
   const next={...b};
-  if(policies.has(b.id))next.accessPolicy=policies.get(b.id);
   if(Array.isArray(b.columns))next.columns=b.columns.map(apply);
   return next;
  });
