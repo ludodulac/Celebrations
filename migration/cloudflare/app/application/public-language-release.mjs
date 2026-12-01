@@ -3,7 +3,7 @@
 import {createPreparedLanguageRegistry as createLanguageRegistry,selectLanguage,setPageTranslation,resolvePageTranslation}
  from '../domain/editor-localization.mjs';
 import {activePublicLanguages,languageFromUrl} from '../domain/public-language-navigation.mjs';
-import {eligiblePublicPage,projectPublicPage} from '../domain/editor-public-projection-security.mjs';
+import {eligiblePublicPage,projectPublicPage,inheritBlockPolicies} from '../domain/editor-public-projection-security.mjs';
 
 const hasOwn=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const clone=value=>structuredClone(value);
@@ -16,7 +16,7 @@ export function publishedLanguageRegistry(published){
  catch{return createLanguageRegistry()} // Old publication always remains French.
 }
 
-export function localizedPublishedPage(page,registry,languageId,releases={}){
+export function localizedPublishedPage(page,registry,languageId,releases={},context={},blockedIds=[]){
  // Canonical identity, routing, publication and access fields are NEVER localized.
  const canonical={...clone(page)};
  for(const field of ['translations','localization','publishedTranslations'])
@@ -35,12 +35,13 @@ export function localizedPublishedPage(page,registry,languageId,releases={}){
  }
  let result;
  try{result=resolvePageTranslation(withPublished,registry,languageId)}
- catch{return projectPublicPage(canonical)}
+ catch{return projectPublicPage(canonical,blockedIds,context)}
  if(!result)return null; // No active published version: never re-enable a disabled source language.
  const rendered={...canonical};
  for(const field of publicFields)
   if(hasOwn(result.content,field))rendered[field]=clone(result.content[field]);
- const projected=projectPublicPage(rendered);
+ rendered.blocks=inheritBlockPolicies(rendered.blocks,canonical.blocks);
+ const projected=projectPublicPage(rendered,blockedIds,context);
  // A released translation owns its own translated navigation label.
  // The independent French menu label remains available as the default.
  if(projected&&result.languageId!=='fr')projected.menuLabel=projected.name;
