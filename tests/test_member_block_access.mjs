@@ -32,3 +32,17 @@ test('public response and catalogue omit restricted URLs even when marked genera
  assert.equal(JSON.stringify(publishedMedia(state)).includes('secret.pdf'),false);
  assert.equal(JSON.stringify(publishedMedia(state)).includes('open.pdf'),true);
 });
+
+import {localizedPublishedPage,publishedLanguageRegistry} from '../migration/cloudflare/app/application/public-language-release.mjs';
+test('published translation inherits canonical category restriction',()=>{
+ const page={id:'preparation-1',name:'Preparation',group:'celebration',blocks:[restricted]};
+ const registry=publishedLanguageRegistry({languageRegistry:{defaultLanguageId:'fr',languages:[{id:'fr',name:'Français',active:true},{id:'en',name:'English',active:true}]}});
+ const releases={[page.id]:{publication:'published',pageId:page.id,variants:{en:{name:'Preparation EN',blocks:[{id:'secret',kind:'button',href:'/media/new/secret-en.pdf'}]}}}};
+ const anonymous=localizedPublishedPage(page,registry,'en',releases);
+ const member=localizedPublishedPage(page,registry,'en',releases,context);
+ assert.equal(anonymous.blocks.length,0);
+ assert.equal(member.blocks.length,1);
+ assert.equal(member.languageId,'en');
+ assert.equal(member.blocks[0].href,'/media/new/secret-en.pdf');
+ assert.equal(localizedPublishedPage(page,registry,'en',{},context).blocks[0].href,restricted.href);
+});
