@@ -122,7 +122,7 @@ export function canAccessPage(page, context = {}) {
 
 // Block policies are independent of page policies; a child never bypasses its parent.
 export function canAccessBlock(block,context={}) {
- if(!block||typeof block!=='object'||Array.isArray(block))return false;
+ if(!block||typeof block!=='object'||Array.isArray(block)||block.hideOnSite===true)return false;
  if(!Object.hasOwn(block,'accessPolicy'))return true;
  const policy=block.accessPolicy;
  if(policy?.mode===ACCESS_MODES.PUBLIC)return true;
