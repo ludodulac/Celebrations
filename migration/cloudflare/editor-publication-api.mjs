@@ -281,7 +281,7 @@ function restrictedMediaSources(state,published){
    const scanned=new Map();
    if(eligiblePublicPage(page)&&!page.spaceId){
     const walk=blocks=>{for(const block of blocks||[]){
-     if(block?.accessPolicy&&block.accessPolicy.mode!=='PUBLIC')scanBlocks([block],scanned,null,'');
+     if(block&&Object.hasOwn(block,'accessPolicy')&&block.accessPolicy?.mode!=='PUBLIC')scanBlocks([block],scanned,null,'');
      else if(block?.kind==='section')for(const col of block.columns||[])walk(col);
     }};
     walk(page.blocks);
