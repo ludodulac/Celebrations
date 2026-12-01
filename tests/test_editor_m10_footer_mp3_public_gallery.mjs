@@ -110,7 +110,7 @@ test('M10: MP3 transfers report actual bytes and keep images on the existing fet
  assert.ok(source.includes("mediaUploadFeedback(100,'✓ Fichier importé"));
  assert.ok(source.includes("const response=await fetch('/api/editor-media?action=upload'"));
  assert.match(source,/bar\.hidden=!mediaUploadState/);
- assert.match(source,/bar\.setAttribute\('aria-label','Progression de l’import MP3'\)/);
+ assert.match(source,/bar\.setAttribute\('aria-label','Progression de l’import'\)/);
  assert.ok(source.includes("mediaCategory==='audios'?'＋ Importer un MP3'"));
  assert.ok(!source.includes("record.general?'Retirer de la médiathèque générale':'Afficher aux visiteurs'"));
 });
