@@ -21,3 +21,14 @@ test('nested section never exposes denied children or inherited restricted media
  assert.deepEqual(projectAccessibleBlocks([{...section,accessPolicy:restricted.accessPolicy}]),[]);
  assert.equal('accessPolicy' in projectAccessibleBlocks([restricted],context)[0],false);
 });
+
+import {projectPublicPage} from '../migration/cloudflare/app/domain/editor-public-projection-security.mjs';
+import {publishedMedia} from '../migration/cloudflare/editor-publication-api.mjs';
+test('public response and catalogue omit restricted URLs even when marked general',()=>{
+ const page={id:'preparation-1',name:'Preparation',group:'celebration',visibility:'published',blocks:[restricted,{id:'open',kind:'button',href:'/media/new/open.pdf'}]};
+ const state={published:{drafts:{'1':{pages:[page]}},shared:{pages:[]},celebrationVisibility:{'1':'published'},plans:[]},mediaCatalogue:[{type:'pdf',src:restricted.href,general:true,name:'Secret'}]};
+ assert.equal(JSON.stringify(projectPublicPage(page)).includes('secret.pdf'),false);
+ assert.equal(JSON.stringify(projectPublicPage(page,[],context)).includes('secret.pdf'),true);
+ assert.equal(JSON.stringify(publishedMedia(state)).includes('secret.pdf'),false);
+ assert.equal(JSON.stringify(publishedMedia(state)).includes('open.pdf'),true);
+});
