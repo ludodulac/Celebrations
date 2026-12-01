@@ -40,7 +40,7 @@ export function localizedPublishedPage(page,registry,languageId,releases={},cont
  const rendered={...canonical};
  for(const field of publicFields)
   if(hasOwn(result.content,field))rendered[field]=clone(result.content[field]);
- rendered.blocks=inheritBlockPolicies(rendered.blocks,canonical.blocks);
+ rendered.blocks=inheritBlockPolicies(rendered.blocks,canonical.blocks,context);
  const projected=projectPublicPage(rendered,blockedIds,context);
  // A released translation owns its own translated navigation label.
  // The independent French menu label remains available as the default.
