@@ -124,6 +124,8 @@ async function issueManualToken(db,e,purpose){
 async function applyPassword(db,b,purpose){
  const e=email(b.email),proof=b.password_proof,salt=b.password_salt,raw=b.token;
  if(!e||!tokenOk(raw)||!tokenOk(proof)||!saltOk(salt))return false;
+ const questions=new Set(['first_school','memorable_teacher','childhood_book','childhood_game','memorable_trip_city','dream_destination','fictional_character','favorite_childhood_dish']);
+ if(purpose==='activate'&&(!questions.has(b.question_1)||!questions.has(b.question_2)||b.question_1===b.question_2||!tokenOk(b.answer_1_proof)||!tokenOk(b.answer_2_proof)||!saltOk(b.answer_1_salt)||!saltOk(b.answer_2_salt)))return false;
  const hash=await sha256(raw);
  const matching=await query(db,'SELECT t.person_id FROM celebrations_member_email_tokens t '+
   'JOIN celebrations_member_invitation_bindings b ON b.person_id=t.person_id AND b.participant_email=t.participant_email '+
@@ -134,9 +136,11 @@ async function applyPassword(db,b,purpose){
  const claimed=await query(db,'UPDATE celebrations_member_email_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>?',now(),hash,now()).run();
  if(Number(claimed?.meta?.changes)!==1)return false;
  const passwordHash=await sha256(proof);
- const updated=await query(db,'UPDATE celebrations_participants SET password_salt=?,password_hash=?,updated_at=? WHERE email=? '+
-  (purpose==='activate'?'AND password_hash IS NULL':'AND password_hash IS NOT NULL'),
-  'client180:'+salt,passwordHash,now(),e).run();
+ const updated=purpose==='activate'
+  ?await query(db,'UPDATE celebrations_participants SET password_salt=?,password_hash=?,question_1=?,answer_1_salt=?,answer_1_hash=?,question_2=?,answer_2_salt=?,answer_2_hash=?,registered_at=?,updated_at=? WHERE email=? AND password_hash IS NULL',
+   'client180:'+salt,passwordHash,b.question_1,b.answer_1_salt,await sha256(b.answer_1_proof),b.question_2,b.answer_2_salt,await sha256(b.answer_2_proof),now(),now(),e).run()
+  :await query(db,'UPDATE celebrations_participants SET password_salt=?,password_hash=?,updated_at=? WHERE email=? AND password_hash IS NOT NULL',
+   'client180:'+salt,passwordHash,now(),e).run();
  if(Number(updated?.meta?.changes)!==1)return false;
  await db.batch([
   ...(purpose==='activate'?[query(db,'UPDATE celebrations_member_invitation_bindings SET status=\'active\',updated_at=? WHERE person_id=? AND status=\'invited\'',now(),matching.person_id)]:[]),
