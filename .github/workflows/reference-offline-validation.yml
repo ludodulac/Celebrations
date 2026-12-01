@@ -22,6 +22,7 @@ jobs:
           python-version: '3.12'
       - run: npm ci --ignore-scripts
       - run: node --test tests/test_member_block_access.mjs tests/test_m020d_member_brevo.mjs tests/test_m018b_visitor_language_navigation.mjs tests/test_m020a_visitor_languages.mjs
+      - run: node --test tests/test_m025_mp3_multipart.mjs tests/test_m026_real_mp3_detection.mjs tests/test-m020c-media-upload.mjs tests/test_editor_m10_footer_mp3_public_gallery.mjs
       - run: npm run test:reference
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py
