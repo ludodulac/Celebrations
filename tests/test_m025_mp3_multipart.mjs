@@ -163,3 +163,23 @@ test('client and API share the existing route, maintain <= 25 Mo normal upload',
   /'audio\/mpeg',\{extension:'\.mp3',type:'audio',max:25_000_000\}/);
  assert.match(client,/Les MP3 peuvent être importés jusqu’à 200 Mo/);
 });
+
+test('complete exact 200 MB transfer and verify SHA256 byte integrity',async()=>{
+ const sim=simulation(),size=200_000_000;
+ const init=await sim.call('mpu-start',{name:'Limite exacte.mp3',size,mime:'audio/mpeg'});
+ assert.equal(init.status,200);assert.equal(init.parts,20);
+ const body={id:init.id,uploadId:init.uploadId},parts=[],expected=createHash('sha256');
+ for(let number=1;number<=20;number++){
+  const chunk=new Uint8Array(10_000_000).fill(number);
+  expected.update(chunk);
+  const response=await sim.call('mpu-part',{...body,number,chunk});
+  assert.equal(response.status,200,'part '+number);
+  parts.push({partNumber:number,etag:response.etag});
+ }
+ const done=await sim.call('mpu-complete',{...body,parts});
+ assert.equal(done.status,200);assert.equal(done.completed,true);
+ const stored=sim.objects.get('editor-trials/uploads/'+init.id+'.mp3');
+ assert.equal(stored.byteLength,size);
+ assert.equal(createHash('sha256').update(stored).digest('hex'),expected.digest('hex'));
+ assert.equal(sim.writes(),1);
+});
