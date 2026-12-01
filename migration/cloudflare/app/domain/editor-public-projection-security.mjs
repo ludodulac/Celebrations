@@ -1,7 +1,7 @@
 import {validHomeEntryButton,normalizeHomeEntryButton} from './editor-home-entry-button.mjs';
 // M009-A — explicit, fail-closed anonymous projection for published editor data.
 // This is a DATA boundary, not an authorization engine. Reuse canonical M002 rules.
-import {canAccessPage,canAccessPolicy,ACCESS_MODES} from './member-access.mjs';
+import {canAccessPage,canAccessPolicy,canAccessBlock,ACCESS_MODES} from './member-access.mjs';
 
 const own=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -51,8 +51,10 @@ export function allowedPublicLink(value,blockedIds=[]){
 const BLOCK_FIELDS=['id','kind','text','rich','bold','italic','color','size','align',
  'widthPct','fullBleed','layout','presentation','thickness','displayAsButton','atTime','download'];
 const SECTION_STYLE_FIELDS=['border','width','color','shadow'];
-function projectBlock(block,blockedIds,depth=0){
- if(!object(block)||depth>12||block.hideOnSite===true||!publicFlags(block))return null;
+function projectBlock(block,blockedIds,depth=0,context={}){
+ if(!object(block)||depth>12||block.hideOnSite===true||!canAccessBlock(block,context))return null;
+ const {accessPolicy,...flags}=block;
+ if(!publicFlags(flags))return null;
  if(typeof block.kind!=='string'||block.kind.length>32)return null;
  const result={};
  for(const field of BLOCK_FIELDS)
@@ -67,7 +69,7 @@ function projectBlock(block,blockedIds,depth=0){
  if(block.kind==='section'){
   if(!Array.isArray(block.columns)||block.columns.length>6)return null;
   result.columns=block.columns.map(column=>Array.isArray(column)?
-   column.map(child=>projectBlock(child,blockedIds,depth+1)).filter(Boolean):[]);
+   column.map(child=>projectBlock(child,blockedIds,depth+1,context)).filter(Boolean):[]);
   if(object(block.style)){
    const style={};
    for(const field of SECTION_STYLE_FIELDS)
@@ -92,7 +94,7 @@ function projectBlock(block,blockedIds,depth=0){
  return result;
 }
 
-export function projectPublicPage(page,blockedIds=[]){
+export function projectPublicPage(page,blockedIds=[],context={}){
  if(!eligiblePublicPage(page))return null;
  const projected={
   id:page.id,
@@ -103,7 +105,7 @@ export function projectPublicPage(page,blockedIds=[]){
    !/[\\\\\u0000-\u001f\u007f]/.test(page.menuLabel)?{menuLabel:page.menuLabel.trim()}:{}),
   group:page.group==='page'?'page':'celebration',
   visibility:'published',
-  blocks:page.blocks.map(block=>projectBlock(block,blockedIds)).filter(Boolean)
+  blocks:page.blocks.map(block=>projectBlock(block,blockedIds,0,context)).filter(Boolean)
  };
  if(page.placement==='footer'&&projected.group==='page')projected.placement='footer';
  return projected;
