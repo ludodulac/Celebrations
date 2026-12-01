@@ -82,6 +82,7 @@ test('M10: no general gallery navigation; celebration documents only, with hidde
      {kind:'section',hideOnSite:true,columns:[[{kind:'button',href:'/media/invisible-section.pdf'}],[]]}
    ]}
   ],
+  visibleMemberPage:p=>p,
   urlOk:x=>x,
   t:x=>x
  };
@@ -106,7 +107,7 @@ test('M10: MP3 transfers report actual bytes and keep images on the existing fet
  const source=DEMO_CLIENT;
  assert.ok(source.includes("xhr.upload.onprogress=e=>"));
  assert.ok(source.includes("Math.round(e.loaded*100/e.total)"));
- assert.ok(source.includes("mediaUploadFeedback(100,'✓ MP3 importé"));
+ assert.ok(source.includes("mediaUploadFeedback(100,'✓ Fichier importé"));
  assert.ok(source.includes("const response=await fetch('/api/editor-media?action=upload'"));
  assert.match(source,/bar\.hidden=!mediaUploadState/);
  assert.match(source,/bar\.setAttribute\('aria-label','Progression de l’import MP3'\)/);
