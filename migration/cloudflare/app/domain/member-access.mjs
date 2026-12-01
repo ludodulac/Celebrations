@@ -119,3 +119,20 @@ export function canAccessPage(page, context = {}) {
 // Publishing, media access, navigation and language selection remain separate.
 // Future server handlers must authorize canonical page + canonical space BEFORE
 // returning any content or media; translation variants must not carry ACLs.
+
+// Block policies are independent of page policies; a child never bypasses its parent.
+export function canAccessBlock(block,context={}) {
+ if(!block||typeof block!=='object'||Array.isArray(block))return false;
+ if(!Object.hasOwn(block,'accessPolicy'))return true;
+ const policy=block.accessPolicy;
+ if(policy?.mode===ACCESS_MODES.PUBLIC)return true;
+ return policy?.mode===ACCESS_MODES.SELECTED_TYPES&&context.celebrationEnrolled===true&&canAccessPolicy(policy,context);
+}
+export function projectAccessibleBlocks(blocks,context={}) {
+ if(!Array.isArray(blocks))return [];
+ return blocks.filter(block=>canAccessBlock(block,context)).map(block=>{
+  const {accessPolicy,...visible}=block;
+  if(Array.isArray(block.columns))visible.columns=block.columns.map(col=>projectAccessibleBlocks(col,context));
+  return visible;
+ });
+}
