@@ -224,17 +224,18 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   card.append(n('h3','Inscriptions de '+(data.person.givenName||data.person.emailNormalized)),b('Modifier',()=>void editPerson(id)),b('Fermer',()=>card.remove()));
   const stateLabel={not_invited:'Invitation à préparer',invited:'Invitation à activer',active:'Compte activé',revoked:'Accès révoqué'};
   const access=n('p','Accès : '+(stateLabel[data.access?.status]||'Invitation à préparer'));access.setAttribute('role','status');card.append(access);
-  if(data.access?.status!=='active'){
-   const invite=b(data.access?.status==='invited'?'Renouveler le lien d’activation':'Générer le lien d’activation',async()=>{
+  {
+   const reset=data.access?.status==='active';
+   const invite=b(reset?'Générer un lien de réinitialisation':data.access?.status==='invited'?'Renouveler le lien d’activation':'Générer le lien d’activation',async()=>{
     const checked=await adminDialog(doc,{title:'Vérification administrative',message:'Confirmez que vous autorisez précisément cette personne et avez vérifié son identité indépendamment de la seule adresse e-mail.',confirm:'Générer le lien'});
     if(!checked)return;
     let link='';
     await run(async()=>{
-     const response=await call({method:'POST',action:'invite_member',personId:id,verified:true});
+     const response=await call({method:'POST',action:reset?'reset_member_password':'invite_member',personId:id,verified:true});
      const result=response.result??response;
-     if(result.status==='active')return;
+     if(result.status==='active'&&!reset)return;
      if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email)throw Error('Lien indisponible');
-     link=doc.location.origin+'/?page=member-area#activate='+result.activationToken+'&email='+encodeURIComponent(result.email);
+     link=doc.location.origin+'/?page=member-area#'+(reset?'reset':'activate')+'='+result.activationToken+'&email='+encodeURIComponent(result.email);
     },'Invitation préparée.');
     await showAssignments(id);
     if(link){
