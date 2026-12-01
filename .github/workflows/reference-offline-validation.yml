@@ -1,7 +1,7 @@
 name: Célébrations — production source reference (offline)
 on:
   push:
-    branches: [reference/production-reconciled-20261126, main]
+    branches: [reference/production-reconciled-20261126, main, fix/member-autonomous-mission1]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -21,6 +21,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci --ignore-scripts
+      - run: node --test tests/test_m020d_member_brevo.mjs tests/test_m018b_visitor_language_navigation.mjs tests/test_m020a_visitor_languages.mjs
       - run: npm run test:reference
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py
