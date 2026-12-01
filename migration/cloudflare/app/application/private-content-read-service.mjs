@@ -1,11 +1,12 @@
 // M011-B — opt-in private reads. All HTTP authorization runs through M008-C
 // (and M010-A explicit identity + live D1 grants). Used by isolated Worker routes.
-import {handlePrivatePage,handlePrivateMedia,allowedPrivatePageIds,privateNotFound,resolveVerifiedMember}
+import {handlePrivatePage,handlePrivateMedia,allowedPrivatePageIds,privateNotFound,resolveVerifiedMember,loadTrustedGrants}
   from '../security/member-private-access.mjs';
 import {createCanonicalPrivateLoaders}
   from '../persistence/private-canonical-content.mjs';
 import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslation,resolvePageTranslation}
   from '../domain/editor-localization.mjs';
+import {canAccessBlock} from '../domain/member-access.mjs';
 import {allowedPublicLink} from '../domain/editor-public-projection-security.mjs';
 import {isPrivateMediaReference}
   from '../security/public-media-boundary.mjs';
@@ -36,9 +37,9 @@ const privateBucketSafe=env=>!!env?.PRIVATE_MEMBER_BUCKET&&
 // Media references are canonical opaque IDs; bytes use handlePrivateMedia.
 const fields=['id','kind','text','rich','bold','italic','color','size','align',
   'widthPct','layout','presentation','thickness','displayAsButton','atTime'];
-async function safeBlock(block,pageId,loaders,blockedIds,depth=0) {
+async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={}) {
   if(!obj(block)||depth>12||typeof block.kind!=='string'||block.kind.length>40||
-      block.hideOnSite===true)return null;
+      block.hideOnSite===true||!canAccessBlock(block,context))return null;
   const copy={};
   for(const key of fields)
     if(['string','number','boolean'].includes(typeof block[key])&&
@@ -49,7 +50,7 @@ async function safeBlock(block,pageId,loaders,blockedIds,depth=0) {
     copy.columns=[];
     for(const column of block.columns){
       if(!Array.isArray(column)||column.length>300)return null;
-      const children=await Promise.all(column.map(x=>safeBlock(x,pageId,loaders,blockedIds,depth+1)));
+      const children=await Promise.all(column.map(x=>safeBlock(x,pageId,loaders,blockedIds,depth+1,context)));
       copy.columns.push(children.filter(Boolean));
     }
   }else{
@@ -72,7 +73,7 @@ async function safeBlock(block,pageId,loaders,blockedIds,depth=0) {
   }
   return copy;
 }
-async function pageView(page,loaders,languageId) {
+async function pageView(page,loaders,languageId,context={}) {
   const published=await loaders.publishedLanguageData();
   if(!published)return null;
   let registry;
@@ -102,7 +103,7 @@ async function pageView(page,loaders,languageId) {
   // Until managed page-to-page links have an authorization-aware resolver,
   // do not disclose ANY managed page or space ID through editorial URLs.
   const blockedIds=await loaders.blockedLinkIds();
-  const blocks=await Promise.all(source.blocks.map(b=>safeBlock(b,page.id,loaders,blockedIds)));
+  const blocks=await Promise.all(source.blocks.map(b=>safeBlock(b,page.id,loaders,blockedIds,0,context)));
   return {id:page.id,celebrationId:page.celebrationId,
     ...(page.spaceId?{spaceId:page.spaceId}:{}),
     name:typeof source.name==='string'?source.name.slice(0,200):
@@ -121,8 +122,8 @@ async function pageView(page,loaders,languageId) {
 export function canonicalPrivatePageOptions(env,pageId,{languageId}={}) {
   const loaders=createCanonicalPrivateLoaders(env);
   return {...loaders,pageId,
-    render:async({page})=>{
-      const view=await pageView(page,loaders,languageId);
+    render:async({page,context})=>{
+      const view=await pageView(page,loaders,languageId,context);
       return view?Response.json(view):privateNotFound();
     }};
 }
