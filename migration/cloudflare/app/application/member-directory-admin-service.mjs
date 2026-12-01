@@ -3,7 +3,7 @@
 // Never trust role/type/person assertions from a browser for authorization.
 import {authorize} from '../../auth-api.mjs';
 import {m021DemoAllowed,m021DemoList,m021DemoCreate,m021DemoDelete} from './m021-demo-members.mjs';
-import {getMemberAccessStatus,inviteMember,revokeMember} from '../../member-account-api.mjs';
+import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword} from '../../member-account-api.mjs';
 import {createContactDirectoryD1,toD1CelebrationId}
   from '../persistence/contact-directory-d1.mjs';
 import {isDirectoryPersonId} from '../domain/contact-directory.mjs';
@@ -133,6 +133,10 @@ async function edit(directory,db,env,actor,b,{resolveCanonicalSpace}={}) {
     if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
     return {result:await inviteMember(db,env,invalidId(b.personId),actor,
       {send:b.send!==false,language:b.language}),audited:true};
+  }
+  if(b.action==='reset_member_password') {
+    if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
+    return {result:await resetMemberPassword(db,invalidId(b.personId),actor),audited:true};
   }
   if(b.action==='revoke_member') {
     return {result:await revokeMember(db,invalidId(b.personId),actor),audited:true};
