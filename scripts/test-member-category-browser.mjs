@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {handleTrialSite} from '../migration/cloudflare/editor-trial-site-page.mjs';
 
-const HOST='https://members.example.invalid';
+const HOST='https://www.ronde-des-archanges-universelle.eu';
 const DIRTY='BROUILLON LOCAL CONFIDENTIEL - NE PAS AFFICHER';
 const PUBLIC='Texte publié et vérifié sur le serveur';
 const hidden='Cette page reste masquée au visiteur';
@@ -20,7 +20,7 @@ const data={
  })),
  events:[],eventContents:[],stepContents:[],links:[]
 };
-const env={MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:'members.example.invalid',MEMBER_PAGE_READ_API_ENABLED:'true',DB:{prepare(sql){
+const env={MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',MEMBER_PAGE_READ_API_ENABLED:'true',DB:{prepare(sql){
  assert.ok(sql.trim().startsWith('SELECT '));
  return {bind(){return {async all(){
   if(sql.includes('FROM celebrations_celebrations'))return {results:data.celebrations};
@@ -35,7 +35,7 @@ const env={MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:'member
 }}};
 const rendered=await handleTrialSite(new Request(
  HOST+'/__editor/voir-le-site?celebration=101&page=mercredi'),env);
-assert.equal(rendered.status,200);
+assert.equal(rendered.status,200,await rendered.clone().text());
 const html=await rendered.text();
 const published={
  ok:true,revision:17,
