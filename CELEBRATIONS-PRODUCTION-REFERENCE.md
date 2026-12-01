@@ -1,3 +1,18 @@
+# Production active — 1 décembre 2026
+
+- Worker : `celebrations-exit-production`
+- Version active vérifiée : `77779473-0b39-49b0-8ef4-bde4118338a1`
+- Déploiement : `55ac0993-bc9f-4a71-a078-a61bbc0c7e18`
+- Source exacte : `92325f371a633b4bb4514d6564c0097729a1d1c6` (branche `fix/member-autonomous-mission1`).
+- Validation : GitHub Actions 46759542821 ; publication 46759542488 ; sauvegarde chiffrée et restauration 46757484426 (rétention 30 jours).
+- Retour arrière : `8281302e-7c3f-45d1-8242-485df6b72cbd`.
+- Contrôles publics et administrateur réussis sur les deux domaines ; aucun changement D1/R2/DNS pendant le déploiement. Tests catégories et transfert 200 Mo en environnement isolé.
+- Utiliser le commit exact ci-dessus comme base de toute nouvelle intervention, et vérifier la version active avant publication.
+
+---
+
+## Historique antérieur
+
 # Référence de production — 26 novembre 2026
 
 Site officiel : https://www.ronde-des-archanges-universelle.eu
