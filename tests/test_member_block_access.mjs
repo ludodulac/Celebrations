@@ -56,3 +56,12 @@ test('translated child cannot escape canonical ancestor or its own stricter cate
  assert.deepEqual(inheritBlockPolicies(translated,source,context).map(b=>b.id),['open']);
  assert.deepEqual(inheritBlockPolicies([{...translated[1],accessPolicy:other.accessPolicy}],source,context),[]);
 });
+
+import {projectPublishedLanguage} from '../migration/cloudflare/app/application/public-language-release.mjs';
+test('already projected public snapshot cannot restore a restricted translated block',()=>{
+ const page={id:'preparation-1',name:'Preparation',group:'celebration',blocks:[restricted]};
+ const published={shared:{pages:[]},drafts:{'1':{pages:[page]}},languageRegistry:{defaultLanguageId:'fr',languages:[{id:'fr',name:'Français',active:true},{id:'en',name:'English',active:true}]},translationReleases:{[page.id]:{publication:'published',pageId:page.id,variants:{en:{name:'English',blocks:[{id:'secret',kind:'button',href:'/media/new/secret-en.pdf'}]}}}}};
+ const snapshot={shared:{pages:[]},record:{pages:[projectPublicPage(page)]},celebrationVisible:true};
+ const result=projectPublishedLanguage(snapshot,published,'https://example.test/?lang=en');
+ assert.equal(JSON.stringify(result.record).includes('secret-en.pdf'),false);
+});
