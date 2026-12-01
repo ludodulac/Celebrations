@@ -27,6 +27,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - run: node scripts/finalisation04_real_handlers_isolated_browser.mjs
+      - run: node scripts/test-member-category-browser.mjs
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py
       - run: python scripts/audit_production_supabase_paths.py
