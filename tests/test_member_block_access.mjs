@@ -46,3 +46,13 @@ test('published translation inherits canonical category restriction',()=>{
  assert.equal(member.blocks[0].href,'/media/new/secret-en.pdf');
  assert.equal(localizedPublishedPage(page,registry,'en',{},context).blocks[0].href,restricted.href);
 });
+
+import {inheritBlockPolicies} from '../migration/cloudflare/app/domain/editor-public-projection-security.mjs';
+test('translated child cannot escape canonical ancestor or its own stricter category',()=>{
+ const other={...restricted,id:'other',accessPolicy:{mode:'SELECTED_TYPES',typeIds:['member-type:beta']}};
+ const source=[{id:'section',kind:'section',accessPolicy:restricted.accessPolicy,columns:[[other,{id:'open',kind:'text'}]]}];
+ const translated=[{id:'other',kind:'text',text:'Secret beta'},{id:'open',kind:'text',text:'Alpha'}];
+ assert.deepEqual(inheritBlockPolicies(translated,source),[]);
+ assert.deepEqual(inheritBlockPolicies(translated,source,context).map(b=>b.id),['open']);
+ assert.deepEqual(inheritBlockPolicies([{...translated[1],accessPolicy:other.accessPolicy}],source,context),[]);
+});
