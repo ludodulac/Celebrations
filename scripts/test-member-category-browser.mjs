@@ -73,7 +73,7 @@ const category='member-type:alpha';
 const restricted={id:'reserved',kind:'text',text:'CONTENU RESERVE ALPHA',accessPolicy:{mode:'SELECTED_TYPES',typeIds:[category]}};
 const canonical=structuredClone(published.record.pages[0]);canonical.blocks.push(restricted);
 const state={published:{drafts:{'101':{pages:[canonical]}},shared:{pages:[]},celebrationVisibility:{'101':'published'}}};
-state.version=2;state.drafts={};state.shared={pages:[]};state.adminMode={memberAccessUiEnabled:true};
+state.version=2;state.plans=[];state.drafts={};state.shared={pages:[]};state.adminMode={memberAccessUiEnabled:true};
 env.EDITOR_BUCKET={async get(){return {body:true,etag:'1',text:async()=>JSON.stringify(state)}}};
 const rendered=await handleTrialSite(new Request(HOST+'/__editor/voir-le-site?celebration=101&page=mercredi'),env);
 assert.equal(rendered.status,200,await rendered.clone().text());
