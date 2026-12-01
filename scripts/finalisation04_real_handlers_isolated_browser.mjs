@@ -37,7 +37,7 @@ assert.ok(m,'Editor seed is required');
 const seed=JSON.parse(m[1]);
 const basicRecord={pages:seed.pages.filter(p=>p.group==='celebration'),
  celebrationDates:{},celebrationTimes:{}};
-assert.equal(basicRecord.pages.length,8);
+assert.equal(basicRecord.pages.length,9);
 const initialGlobalPage={id:'neutral-accueil-general',group:'page',name:'Accueil',
  visibility:'published',blocks:[
   {id:'test-title',kind:'heading',text:'Accueil de test M4'},
