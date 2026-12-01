@@ -143,7 +143,7 @@ try{
     savedSentinel='Recette intégrée M4 — sauvegarde et deuxième appareil';
     await editable.fill(savedSentinel);
     await page.locator('#save-btn').click();
-    await page.waitForFunction(()=>document.querySelector('#status')?.textContent?.includes('revérifié après enregistrement'),null,{timeout:25000});
+    await page.waitForFunction(()=>document.querySelector('#status')?.textContent?.includes('revérifié après enregistrement'),null,{timeout:25000}).catch(async error=>{console.error('SAVE_DIAGNOSTIC',JSON.stringify({status:await page.locator('#status').textContent(),errors,serverPost,serverGet,putOps,blocked}));throw error});
     assert.ok(snapshot.shared.pages.some(p=>JSON.stringify(p.blocks).includes(savedSentinel)),
       'The REAL R2-backed handler failed to save text');
     assert.ok(serverPost>=1,'Actual editor did not issue a save request');
