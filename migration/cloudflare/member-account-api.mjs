@@ -89,6 +89,15 @@ export async function inviteMember(db,env,personId,actor,{send=true,language='fr
  if(!activationToken)throw new RangeError('Activation indisponible');
  return {status:'invited',activationToken,email:e};
 }
+export async function resetMemberPassword(db,personId,actor){
+ if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid reset');
+ const row=await query(db,'SELECT participant_email FROM celebrations_member_invitation_bindings WHERE person_id=? AND status=\'active\'',personId).first();
+ if(!row)throw new RangeError('Compte actif introuvable');
+ const activationToken=await issueManualToken(db,row.participant_email,'reset');
+ if(!activationToken)throw new RangeError('Réinitialisation indisponible');
+ await audit(db,actor,'member-reset-issued',personId).run();
+ return {status:'active',activationToken,email:row.participant_email};
+}
 export async function revokeMember(db,personId,actor){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid revocation');
  const row=await query(db,'SELECT participant_email FROM celebrations_member_invitation_bindings WHERE person_id=?',personId).first();
