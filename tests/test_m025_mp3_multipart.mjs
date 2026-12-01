@@ -161,5 +161,5 @@ test('client and API share the existing route, maintain <= 25 Mo normal upload',
  assert.match(server,/if\(size>26_000_000\)/,'Existing small upload has unchanged request guard');
  assert.match(text('migration/cloudflare/app/domain/editor-upload-formats.mjs'),
   /'audio\/mpeg',\{extension:'\.mp3',type:'audio',max:25_000_000\}/);
- assert.match(client,/Importez des MP3 jusqu’à 200 Mo sans compression/);
+ assert.match(client,/Les MP3 peuvent être importés jusqu’à 200 Mo/);
 });
