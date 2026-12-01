@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash,pbkdf2Sync} from 'node:crypto';
-import {handleMemberAccount,inviteMember,revokeMember,getMemberAccessStatus}
+import {handleMemberAccount,inviteMember,revokeMember,getMemberAccessStatus,resetMemberPassword}
   from '../migration/cloudflare/member-account-api.mjs';
 import {handleAuth,sha256} from '../migration/cloudflare/auth-api.mjs';
 import {resolveExplicitMemberIdentity} from '../migration/cloudflare/app/security/member-identity-links.mjs';
@@ -63,37 +63,17 @@ function setup(){
  return {sqlite,env,request};
 }
 function proof(password,salt){return pbkdf2Sync(password,salt,180000,32,'sha256').toString('hex')}
-function fakeBrevo(){
- const messages=[],original=globalThis.fetch;
- globalThis.fetch=async(url,options)=>{
-  assert.equal(url,'https://api.brevo.com/v3/smtp/email');
-  assert.ok(options.headers['api-key'].includes('simulation-only'));
-  const body=JSON.parse(options.body);
-  assert.ok(!JSON.stringify(body).includes('password_hash'));
-  messages.push(body);
-  return Response.json({messageId:'simulation-only'},{status:201});
- };
- return {messages,restore:()=>{globalThis.fetch=original}};
-}
-function tokenFrom(body,kind){
- const match=body.textContent.match(/https:\/\/\S+/);
- assert.ok(match,'expected safe URL in simulated Brevo payload');
- const link=new URL(match[0]);
- assert.equal(link.origin,BASE);
- assert.equal(link.searchParams.get('page'),'member-area');
- return {token:new URLSearchParams(link.hash.slice(1)).get(kind),
-  email:new URLSearchParams(link.hash.slice(1)).get('email')};
-}
+function fakeBrevo(){const original=globalThis.fetch;globalThis.fetch=async()=>{throw Error('Unexpected external request')};return {restore:()=>{globalThis.fetch=original}};}
+const recovery={question_1:'first_school',question_2:'childhood_book',answer_1_salt:'a'.repeat(64),answer_2_salt:'b'.repeat(64),answer_1_proof:proof('school','a'.repeat(64)),answer_2_proof:proof('book','b'.repeat(64))};
 test('M020-D — activation, session cookie, two celebrations, reset and immediate revocation',async()=>{
  const f=setup(),mock=fakeBrevo();
  try{
   const invited=await inviteMember(f.env.DB,f.env,P,'operator@example.invalid',{send:true,language:'en'});
-  assert.deepEqual(invited,{status:'invited',mail:'sent'});
-  assert.equal(mock.messages.length,1);
-  assert.match(mock.messages[0].subject,/Activate/);
+  assert.equal(invited.status,'invited');
+  assert.match(invited.activationToken,/^[a-f0-9]{64}$/);
   assert.equal(f.sqlite.prepare('SELECT password_hash FROM celebrations_participants WHERE email=?').get(MAIL).password_hash,null);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
-  const activation=tokenFrom(mock.messages[0],'activate');
+  const activation={token:invited.activationToken,email:invited.email,...recovery};
   assert.equal(activation.email,MAIL);
   assert.equal(f.sqlite.prepare('SELECT token_hash FROM celebrations_member_email_tokens').get().token_hash,hash(activation.token));
   assert.ok(!JSON.stringify(f.sqlite.prepare('SELECT * FROM celebrations_member_email_tokens').get()).includes(activation.token));
@@ -122,9 +102,9 @@ test('M020-D — activation, session cookie, two celebrations, reset and immedia
   assert.equal((await resolveExplicitMemberIdentity(memberReq,f.env)).id,P);
   // Reset is issued only for the linked active member and invalidates sessions.
   response=await f.request({action:'request_reset',email:MAIL,language:'es'});
-  assert.equal(response.status,200);
-  assert.equal(mock.messages.length,2);
-  const reset=tokenFrom(mock.messages[1],'reset');
+  assert.equal(response.status,400);
+  const issued=await resetMemberPassword(f.env.DB,P,'operator@example.invalid');
+  const reset={token:issued.activationToken,email:issued.email};
   response=await f.request({action:'finish_reset',...reset,password_salt:'d'.repeat(64),password_proof:proof('Another_dummy_strong_password!','d'.repeat(64))});
   assert.equal(response.status,200);
   response=await f.request({action:'finish_reset',...reset,password_salt:'e'.repeat(64),password_proof:proof('This_one_cannot_work','e'.repeat(64))});
@@ -156,7 +136,7 @@ test('M020-D — no implicit identity linking, no live mail without configuratio
   f.sqlite.prepare('INSERT INTO celebrations_directory_people(id,email_normalized) VALUES(?,?)').run(Q,'another@example.invalid');
   f.sqlite.prepare('INSERT INTO celebrations_directory_person_celebrations(person_id,celebration_id) VALUES(?,?)').run(Q,41);
   const x=await inviteMember(f.env.DB,{...f.env,BREVO_API_KEY:undefined},Q,'operator@example.invalid',{send:true});
-  assert.equal(x.mail,'unconfigured');
+  assert.match(x.activationToken,/^[a-f0-9]{64}$/);
   const blockedLegacy=await f.request({action:'participant_register_derived',email:'another@example.invalid',
    password_salt:'a'.repeat(64),password_proof:'b'.repeat(64),
    question_1:'first_school',question_2:'childhood_book',
@@ -168,8 +148,8 @@ test('M020-D — no implicit identity linking, no live mail without configuratio
   assert.deepEqual(await hiddenStatus.json(),{ok:true,authorized:false,registered:false});
   for(const value of ['another@example.invalid','unknown@example.invalid']){
    const r=await f.request({action:'request_activation',email:value},{envOverride:{BREVO_API_KEY:undefined}});
-   assert.equal(r.status,503);
-   assert.match((await r.json()).error,/aucun message envoyé/i);
+   assert.equal(r.status,400);
+   assert.match((await r.json()).error,/administrateur/i);
   }
   const uninvited=await f.request({action:'finish_activation',email:MAIL,token:'a'.repeat(64),password_salt:'b'.repeat(64),password_proof:'c'.repeat(64)});
   assert.equal(uninvited.status,400);
@@ -181,13 +161,12 @@ test('M020-D — default off, origin protection and uniform public lookup',async
  try{
   assert.equal((await f.request({action:'session'},{envOverride:{MEMBER_DIRECTORY_API_ENABLED:'false'}})).status,404);
   assert.equal((await f.request({action:'request_activation',email:MAIL},{origin:'https://evil.example.invalid'})).status,403);
-  await inviteMember(f.env.DB,f.env,P,'operator@example.invalid',{send:false});
+  const issued=await inviteMember(f.env.DB,f.env,P,'operator@example.invalid',{send:true});
   const ok=await f.request({action:'request_activation',email:MAIL});
   const missing=await f.request({action:'request_activation',email:'missing@example.invalid'});
-  assert.equal(ok.status,200);assert.equal(missing.status,200);
+  assert.equal(ok.status,400);assert.equal(missing.status,400);
   assert.deepEqual(await ok.json(),await missing.json(),'existing and unknown emails have identical public response');
-  assert.equal(mock.messages.length,1);
-  const pending=tokenFrom(mock.messages[0],'activate');
+  const pending={token:issued.activationToken,email:issued.email,...recovery};
   f.sqlite.prepare('UPDATE celebrations_member_email_tokens SET expires_at=? WHERE participant_email=?').run('2000-01-01T00:00:00.000Z',MAIL);
   assert.equal((await f.request({action:'finish_activation',...pending,password_salt:'a'.repeat(64),password_proof:'b'.repeat(64)})).status,400,'expired link is rejected');
   assert.equal((await f.request({action:'adopt_session',participant_token:'f'.repeat(64)})).status,401);
