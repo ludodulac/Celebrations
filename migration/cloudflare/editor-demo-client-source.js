@@ -1974,6 +1974,19 @@ function visibilityEyeIcon(willHide){
  }
  return svg;
 }
+async function editBlockAudience(block){
+ if(!adminMembersEnabled||!memberPanel)return;
+ const types=(await memberPanel.categories()).filter(t=>!t.disabled);
+ const dialog=n('dialog'),form=n('form');form.method='dialog';
+ form.append(n('h3','','Visibilité du bloc'));
+ const select=n('select');for(const [value,label] of [['PUBLIC','Visible par tout le monde'],['SELECTED_TYPES','Participants des catégories sélectionnées']]){const option=n('option','',label);option.value=value;select.append(option)}
+ select.value=block.accessPolicy?.mode==='SELECTED_TYPES'?'SELECTED_TYPES':'PUBLIC';
+ const checks=n('fieldset'),inputs=[];for(const type of types){const check=n('input');check.type='checkbox';check.checked=block.accessPolicy?.typeIds?.includes(type.id)===true;const label=n('label','',type.name);label.prepend(check);checks.append(label);inputs.push([type.id,check])}
+ const toggle=()=>{checks.hidden=select.value==='PUBLIC'};select.onchange=toggle;toggle();
+ const save=n('button','','Enregistrer'),cancel=n('button','','Annuler');save.type='submit';cancel.type='button';cancel.onclick=()=>dialog.close();
+ form.append(select,checks,save,cancel);dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+ form.onsubmit=event=>{event.preventDefault();const ids=inputs.filter(([,c])=>c.checked).map(([id])=>id);if(select.value==='SELECTED_TYPES'&&!ids.length){select.setCustomValidity('Sélectionnez au moins une catégorie');select.reportValidity();select.setCustomValidity('');return}block.accessPolicy=select.value==='PUBLIC'?{mode:'PUBLIC'}:{mode:'SELECTED_TYPES',typeIds:ids};dialog.close();mark();render()};dialog.showModal();
+}
 function block(x,p,items=p.blocks,section=null){
  const box=n('div','block');box.style.textAlign=ALIGNMENTS.includes(x.align)?x.align:'left';box.dataset.id=x.id;box.dataset.kind=x.kind;
  if(x.hideOnSite){
@@ -2010,6 +2023,7 @@ function block(x,p,items=p.blocks,section=null){
    if(txt===null)bt.append(visibilityEyeIcon(x.hideOnSite!==true));
    bt.type='button';bt.title=title;bt.setAttribute('aria-label',title);bt.onclick=fn;tools.append(bt);
   }
+  if(adminMembersEnabled){const access=n('button','','🔒');access.type='button';access.title='Visibilité par catégorie';access.onclick=()=>void editBlockAudience(x);tools.append(access)}
   box._tools=tools;
  }
  if(['heading','text','button','event'].includes(x.kind)){
@@ -2689,6 +2703,7 @@ line('Ombre',shadow);
  visibility.append(visibilityEyeIcon(!hidden),
   n('span','',hidden?'Afficher ce bloc entier':'Masquer ce bloc entier'));
  fields.append(visibility);
+ if(adminMembersEnabled){const access=n('button','','Visibilité par catégorie');access.type='button';access.onclick=()=>void editBlockAudience(section);fields.append(access)}
  details.append(fields);return details;
 }
 // The default is top for free columns; historical image/resource cards remain
