@@ -147,6 +147,7 @@ export async function handleAuth(request,env){
   }
   if(action==="recover_password_derived"){
    const e=email(b.email);
+   if(await blockedInvitedRegistration(env.DB,e))return result({ok:false,error:"Compte indisponible"},403);
    if(!validEmail(e)||!proof(b.answer_1_proof)||!proof(b.answer_2_proof)||
       !proof(b.password_proof)||!salt(b.password_salt))
     return result({ok:false,error:"Demande invalide"},400);
@@ -228,6 +229,7 @@ export async function handleAuth(request,env){
   }
   if(action==="recovery_questions"){
    const e=email(b.email);
+   if(await blockedInvitedRegistration(env.DB,e))return result({ok:false,error:"Compte indisponible"},403);
    if(!validEmail(e)||await blocked(env.DB,"recovery:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
    const row=await env.DB.prepare("SELECT question_1,question_2,password_salt,password_hash,answer_1_salt,answer_2_salt,recovery_locked_until FROM celebrations_participants WHERE email=?").bind(e).first();
    if(!row?.password_hash||!row.question_1||!row.question_2)return result({ok:false,error:"Compte indisponible"},404);
@@ -237,6 +239,7 @@ export async function handleAuth(request,env){
   if(action==="recover_password"){
    // Production and the existing public form use new_password, not password.
    const e=email(b.email),password=String(b.new_password||""),a1=answer(b.answer_1),a2=answer(b.answer_2);
+   if(await blockedInvitedRegistration(env.DB,e))return result({ok:false,error:"Compte indisponible"},403);
    if(!validEmail(e)||password.length<8||password.length>256||!a1||!a2)return result({ok:false,error:"Demande invalide"},400);
    if(await blocked(env.DB,"recovery:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
    const row=await env.DB.prepare("SELECT answer_1_salt,answer_1_hash,answer_2_salt,answer_2_hash,recovery_locked_until FROM celebrations_participants WHERE email=?").bind(e).first();
