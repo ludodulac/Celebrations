@@ -1,0 +1,51 @@
+name: Célébrations — accueil public de Gabriel
+on:
+  push:
+    branches: [fix/celebration-enrollment-only]
+permissions:
+  contents: read
+concurrency:
+  group: celebrations-finalisation-m05-release
+  cancel-in-progress: false
+jobs:
+  publish-content:
+    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[GABRIEL_PUBLIC_HOME_20261203]')
+    runs-on: ubuntu-24.04
+    environment: celebrations-staging
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CELEBRATIONS_STAGING_CF_ACCOUNT_ID }}
+      CELEBRATIONS_PROD_R2_ACCESS_KEY_ID: ${{ secrets.CELEBRATIONS_PROD_R2_ACCES_KEY_ID }}
+      CELEBRATIONS_PROD_R2_SECRET_ACCESS_KEY: ${{ secrets.CELEBRATIONS_PROD_R2_SECRET_ACCES_KEY }}
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      CELEBRATIONS_BACKUP_PASSPHRASE: ${{ secrets.CELEBRATIONS_BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Validate targeted editorial change without writing
+        run: |
+          set -euo pipefail
+          umask 077
+          python -m pip -q install boto3==1.40.57 cryptography==46.0.2
+          python scripts/enrollment-release-r2.py backup "$RUNNER_TEMP/gabriel"
+          python scripts/gabriel-public-home.py prepare "$RUNNER_TEMP/gabriel"
+          python scripts/enrollment-release-r2.py seal "$RUNNER_TEMP/gabriel"
+      - name: Retain the encrypted rollback copy
+        uses: actions/upload-artifact@v4
+        with:
+          name: gabriel-home-encrypted-rollback
+          path: ${{ runner.temp }}/gabriel/rollback.enc
+          if-no-files-found: error
+          retention-days: 30
+      - name: Save and verify the Gabriel welcome without deploying code
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/gabriel"
+          restore() { python scripts/enrollment-release-r2.py restore "$dir"; }
+          trap restore ERR
+          python scripts/enrollment-release-r2.py activate "$dir"
+          python scripts/enrollment-release-r2.py verify "$dir"
+          python scripts/gabriel-public-home.py verify "$dir"
+          trap - ERR
