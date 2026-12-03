@@ -1,0 +1,85 @@
+name: Célébrations — bascule unique des inscriptions
+on:
+  push:
+    branches: [fix/celebration-enrollment-only]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: celebrations-finalisation-m05-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[ENROLLMENT_PRODUCTION_20261203]')
+    runs-on: ubuntu-24.04
+    environment: celebrations-staging
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CELEBRATIONS_STAGING_CF_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CELEBRATIONS_STAGING_CF_API_TOKEN }}
+      CELEBRATIONS_PROD_R2_ACCESS_KEY_ID: ${{ secrets.CELEBRATIONS_PROD_R2_ACCES_KEY_ID }}
+      CELEBRATIONS_PROD_R2_SECRET_ACCESS_KEY: ${{ secrets.CELEBRATIONS_PROD_R2_SECRET_ACCES_KEY }}
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      CELEBRATIONS_BACKUP_PASSPHRASE: ${{ secrets.CELEBRATIONS_BACKUP_PASSPHRASE }}
+      CELEBRATIONS_ENROLLMENT_RELEASE: owner-approved-20261203
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Require the successfully validated code, with only release tooling added
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47143164161 --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47143164161 --jq .head_sha)" = c198d6e2367c6a7647355163f6d03829b683ad31
+          git merge-base --is-ancestor c198d6e2367c6a7647355163f6d03829b683ad31 HEAD
+          git diff --exit-code c198d6e2367c6a7647355163f6d03829b683ad31 HEAD -- migration tests package.json package-lock.json
+      - name: Build exact release candidate locally
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run test:reference
+          node --test tests/test-enrollment-migration-plan.mjs
+          python scripts/build_production_assets.py
+          python scripts/audit_production_supabase_paths.py
+          python -m pip -q install boto3==1.40.57 cryptography==46.0.2
+          npm install --no-save --no-package-lock wrangler@4.168.0
+      - name: Read and encrypt the exact production snapshot and previous acknowledgements
+        run: |
+          umask 077
+          node scripts/enrollment-release.mjs prepare "$RUNNER_TEMP/enrollment-release"
+      - name: Retain the verified encrypted rollback copy outside the Worker
+        uses: actions/upload-artifact@v4
+        with:
+          name: celebrations-enrollment-encrypted-rollback
+          path: ${{ runner.temp }}/enrollment-release/rollback.enc
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload the new Worker version without enabling routes or publishing
+        id: upload
+        working-directory: migration/cloudflare
+        run: |
+          set -euo pipefail
+          sed 's/^workers_dev = true$/workers_dev = false/; /^workers_dev = false$/a preview_urls = false' wrangler.m018.official.toml > wrangler.enrollment-release.toml
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/enrollment-release/wrangler.jsonl"
+          npx wrangler versions upload --config wrangler.enrollment-release.toml --keep-vars --message "Célébrations : pages et inscriptions"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const rows=fs.readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,'utf8').trim().split(/\r?\n/).map(JSON.parse);
+          const uploads=rows.filter(x=>x.type==='version-upload'&&x.worker_name==='celebrations-exit-production');
+          assert.equal(uploads.length,1);
+          assert.match(uploads[0].version_id,/^[0-9a-f-]{36}$/);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'version='+uploads[0].version_id+'\n');
+          JS
+      - name: Activate then migrate, only if version, editor state and empty enrollment scope still match
+        env:
+          NEW_VERSION: ${{ steps.upload.outputs.version }}
+        run: node scripts/enrollment-release.mjs activate "$RUNNER_TEMP/enrollment-release"
+      - name: Roll back on failure, never overwriting a newer editor save
+        if: ${{ always() && failure() }}
+        run: node scripts/enrollment-release.mjs rollback "$RUNNER_TEMP/enrollment-release"
