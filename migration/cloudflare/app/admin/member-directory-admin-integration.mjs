@@ -101,15 +101,15 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   const form=n('form');form.className='m019-member-form card';form.hidden=true;
   const given=input(),family=input(),email=input('email');
   given.required=family.required=email.required=true;
-  const category=select([['','Choisir une catégorie'],...activeTypes()]);category.required=true;
+  const category=n('fieldset');category.append(n('legend','Catégories'));const creationChecks=activeTypes().map(([id,name])=>{const check=input('checkbox');category.append(label(name,check));return [id,check]});
   const celebration=select([['','Choisir une célébration'],...names]);celebration.required=false;
   const save=b('Enregistrer');save.type='submit';
   form.append(label('Prénom',given),label('Nom',family),label('E-mail',email),
-    label('Catégorie',category),label('Célébration',celebration),save);
+    category,label('Célébration (facultative)',celebration),save);
   form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;
    if(!given.value.trim()||!family.value.trim()){status.textContent='Renseignez le prénom et le nom.';return;}
    void run(async()=>{
-    const command={method:'POST',action:'create_person',givenName:given.value.trim(),familyName:family.value.trim(),email:email.value.trim(),displayName:'',typeIds:category.value?[category.value]:[],celebrationId:celebration.value};
+    const command={method:'POST',action:'create_person',givenName:given.value.trim(),familyName:family.value.trim(),email:email.value.trim(),displayName:'',typeIds:creationChecks.filter(([,check])=>check.checked).map(([id])=>id),celebrationId:celebration.value};
     let result;
     try{result=await call(command)}catch(error){
       if(error.status&&error.status<500||/e-mail existe déjà/.test(error.message))throw error;
@@ -210,9 +210,10 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
    const person=detail.person;
    const result=await adminDialog(doc,{title:'Modifier le membre',fields:[
     {name:'givenName',label:'Prénom',value:person.givenName,required:true},{name:'familyName',label:'Nom',value:person.familyName,required:true},
-    {name:'email',label:'E-mail',type:'email',value:person.emailNormalized,required:true}],confirm:'Enregistrer'});
+    {name:'email',label:'E-mail',type:'email',value:person.emailNormalized,required:true},{name:'typeIds',label:'Catégories',multiple:true,options:activeTypes(),value:detail.types.map(t=>t.typeId)}],confirm:'Enregistrer'});
    if(!result)return;
-   await run(()=>call({method:'POST',action:'update_person',personId:id,expectedRevision:person.revision,changes:result}),'Fiche enregistrée.');
+   const {typeIds,...changes}=result;
+   await run(async()=>{await call({method:'POST',action:'update_person',personId:id,expectedRevision:person.revision,changes});const fresh=await call({method:'GET',action:'person_detail',personId:id});await call({method:'POST',action:'set_person_types',personId:id,expectedRevision:fresh.person.revision,typeIds:[...new Set([...typeIds,...fresh.types.filter(t=>types.find(x=>x.id===t.typeId)?.disabled).map(t=>t.typeId)])]});},'Fiche enregistrée.');
    // A single expandable sheet keeps advanced multiple assignments out of creation.
    await showAssignments(id);
   }catch(e){status.textContent=e.message}
