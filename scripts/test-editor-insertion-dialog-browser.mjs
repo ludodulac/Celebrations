@@ -73,6 +73,21 @@ try{
   await page.locator('dialog.editor-insert-dialog').waitFor({state:'detached'});
   assert.equal(await page.locator('.block[data-id="old-title"] .ed').textContent(),'Titre à conserver');
   assert.deepEqual(writes,[],'Adding menu choices must not save or publish spontaneously');
+  const outline=target=>target.evaluate(el=>{
+   const css=getComputedStyle(el);
+   return [css.outlineColor,css.outlineStyle,css.outlineWidth,css.outlineOffset];
+  });
+  const elementOutline=['rgb(227, 230, 233)','solid','1px','0px'];
+  await page.mouse.move(0,0);
+  assert.equal(await old.evaluate(el=>el.matches(':hover,.is-selected')),false);
+  assert.deepEqual(await outline(old),elementOutline,'The original block is now nested in a section');
+  assert.deepEqual(await outline(current),['rgb(163, 227, 173)','dashed','1px','3px']);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('[data-tab="pages"]').click();
+  assert.equal(await old.evaluate(el=>el.matches(':hover,.is-selected')),false);
+  assert.deepEqual(await outline(old),elementOutline,'A standalone block also shows its contour');
+  await page.locator('#preview-btn').press('Enter');
+  assert.equal((await outline(old))[0],'rgba(0, 0, 0, 0)','The draft preview still has no resting outline');
   assert.deepEqual(errors,[]);
   console.log('CENTERED_INSERTION_DIALOG_PASS '+width);
   await page.close();
