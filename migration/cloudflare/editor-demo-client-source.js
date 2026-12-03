@@ -2551,14 +2551,13 @@ function createContent(kind){return editorBlockModel.createContent(kind,uniqueBl
 function add(kind){const p=page(),x=createContent(kind);selectedBlockId=String(x.id);p.blocks.push(x);mark();render()}
 function toggleInsertionMenu(menu,trigger,title){
  const mobile=window.matchMedia('(max-width:650px), (hover:none), (pointer:coarse)').matches;
- if(!mobile){
-  menu.hidden=!menu.hidden;
-  trigger.setAttribute('aria-expanded',String(!menu.hidden));
-  return;
- }
+
  const open=document.querySelector('dialog.editor-insert-dialog[open]');
  if(open)open.close();
  const modal=n('dialog','editor-insert-dialog');
+ if(!mobile){
+  modal.style.cssText='position:fixed;inset:0;margin:auto;width:min(680px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 24px);padding:16px;box-sizing:border-box;overflow:auto';
+ }
  modal.setAttribute('aria-label',title);
  const header=n('div','editor-insert-dialog-header');
  header.append(n('h3','',title),
@@ -2566,6 +2565,10 @@ function toggleInsertionMenu(menu,trigger,title){
  const options=n('div','editor-insert-dialog-options');
  const parent=menu.parentNode,next=menu.nextSibling;
  menu.hidden=false;
+ if(!mobile){
+  menu.style.cssText='position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;max-width:none;max-height:none;overflow:visible;transform:none;box-sizing:border-box';
+  for(const button of menu.querySelectorAll('button'))button.style.cssText='white-space:normal;min-width:0;width:100%;min-height:36px';
+ }
  options.append(menu);modal.append(header,options);
  document.body.append(modal);
  trigger.setAttribute('aria-expanded','true');
@@ -2580,6 +2583,7 @@ function toggleInsertionMenu(menu,trigger,title){
  modal.addEventListener('close',()=>{
   menu.removeEventListener('click',onChoice,true);
   menu.hidden=true;
+  if(!mobile){menu.removeAttribute('style');for(const button of menu.querySelectorAll('button'))button.removeAttribute('style');}
   if(parent.isConnected)parent.insertBefore(menu,next?.parentNode===parent?next:null);
   trigger.setAttribute('aria-expanded','false');
   modal.remove();
