@@ -52,6 +52,17 @@ export async function resolveVerifiedMember(request, env) {
 // writes/schema; its adapter can replace these SELECT implementations once ready.
 // Every grant is resolved afresh for each request (no stale cross-user cache).
 export async function loadTrustedGrants(db, principal, space, celebrationId) {
+  // Registration by the administrator to THIS celebration is mandatory
+  // before any private page can be read, regardless of the member category.
+  const cid = Number(celebrationId);
+  if(!Number.isSafeInteger(cid) || cid<1 || String(cid)!==String(celebrationId))
+    throw Error('Invalid celebration');
+  const registration=await db.prepare(
+    'SELECT 1 AS enrolled FROM celebrations_directory_person_celebrations '+
+    'WHERE person_id=? AND celebration_id=? LIMIT 1'
+  ).bind(principal.id,cid).first();
+  const celebrationEnrolled=registration?.enrolled===1;
+  if (!celebrationEnrolled) return {principal, types: [], memberships: [], celebrationEnrolled: false, enrollments: [], space: space ?? null};
   const rows = await db.prepare(
     'SELECT t.id AS type_id, t.disabled AS disabled ' +
     'FROM celebrations_directory_person_types pt ' +
@@ -66,16 +77,6 @@ export async function loadTrustedGrants(db, principal, space, celebrationId) {
     types.push({id: row.type_id, disabled: row.disabled === 1 || row.disabled === true});
     memberships.push({memberId: principal.id, typeId: row.type_id});
   }
-  // Registration by the administrator to THIS celebration is mandatory
-  // before any private page can be read, regardless of the member category.
-  const cid = Number(celebrationId);
-  if(!Number.isSafeInteger(cid) || cid<1 || String(cid)!==String(celebrationId))
-    throw Error('Invalid celebration');
-  const registration=await db.prepare(
-    'SELECT 1 AS enrolled FROM celebrations_directory_person_celebrations '+
-    'WHERE person_id=? AND celebration_id=? LIMIT 1'
-  ).bind(principal.id,cid).first();
-  const celebrationEnrolled=registration?.enrolled===1;
   const enrollments = [];
   if (space?.visibility === SPACE_VISIBILITIES.PRIVATE && space.accessScope!=='CELEBRATION') {
     const celebrationId = Number(space.celebrationId);
