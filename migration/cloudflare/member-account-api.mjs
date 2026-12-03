@@ -55,8 +55,6 @@ export async function inviteMember(db,env,personId,actor,{send=true,language='fr
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid invitation');
  const person=await query(db,'SELECT email_normalized AS email FROM celebrations_directory_people WHERE id=?',personId).first();
  if(!person)throw new RangeError('Membre inconnu');
- const assigned=await query(db,'SELECT 1 AS yes FROM celebrations_directory_person_celebrations WHERE person_id=? LIMIT 1',personId).first();
- if(!assigned)throw new RangeError('Inscrivez d’abord ce membre à une célébration');
  const e=person.email;
  const participant=await query(db,'SELECT password_hash FROM celebrations_participants WHERE email=?',e).first();
  const linked=await query(db,'SELECT person_id,participant_email FROM celebrations_directory_identity_links WHERE participant_email=? OR person_id=? LIMIT 1',e,personId).first();
