@@ -1652,7 +1652,7 @@ function syncSecondarySave(){
  const secondary=document.querySelector('.stage-editor .m022-save'),primary=el('save-btn');
  if(secondary&&primary){secondary.disabled=primary.disabled;secondary.textContent=primary.textContent;}
 }
-function saveCurrentContent(){if(IS_STAGE){save();void serverSave()}else save(true)}
+function saveCurrentContent(){if(privateEdit){void savePrivatePage();return}if(IS_STAGE){save();void serverSave()}else save(true)}
 function mark(){
  commitLocalizedView();
  if(IS_STAGE&&!privateEdit){serverLocalEditCounter++;db._serverPending=true;}
@@ -1684,7 +1684,7 @@ function save(explicit=false){
   status.textContent='Enregistrement impossible : vérifiez l’espace disponible.';
  }
 }
-function enter(t,p){if(t==='languages-categories')t=adminMembersEnabled?'members-spaces':'pages';if(!adminMembersEnabled&&['members-spaces','participants'].includes(t))return;if(privateEdit){if(t==='members-spaces')closePrivatePage();return;}if(['members-spaces','participants'].includes(t))preview=false;if(dirty){save();if(dirty)return}if(p)id=p;clearLocaleView();selectedBlockId=null;blockEditSession=null;tab=t;render();}
+function enter(t,p){if(t==='languages-categories')t=adminMembersEnabled?'members-spaces':'pages';if(!adminMembersEnabled&&['members-spaces','participants'].includes(t))return;if(privateEdit){void closePrivatePage().then(closed=>{if(closed)enter(t,p)});return;}if(['members-spaces','participants'].includes(t))preview=false;if(dirty){save();if(dirty)return}if(p)id=p;clearLocaleView();selectedBlockId=null;blockEditSession=null;tab=t;render();}
 let blockEditSession=null;
 function refreshBlockEditBaseline(){
  if(!blockEditSession)return;
@@ -2883,11 +2883,12 @@ function historicallyPrivate(kind,q){
   (privateCatalogue?.record?.pages?.find(p=>p.id===q?.id)?.accessPolicy||q?.accessPolicy);
  return q?.privateManaged===true||(policy&&policy.mode!=='PUBLIC');
 }
-function publicationActions(kind,q){
+function publicationActions(kind,q,{selectPage}={}){
  if(!adminMembersEnabled&&historicallyPrivate(kind,q))
   return n('p','m021-private-warning','Ce contenu est déjà privé. Réactivez la gestion des membres dans Paramètres pour modifier sa publication ou ses autorisations.');
  const outer=n('div','publication-status-controls');
- const current=kind==='page'?stateOfPage(q):celebrationState(q);
+ const managed=kind==='page'&&historicallyPrivate(kind,q);
+ const current=kind==='page'?editorPageVisibility(q,managed):celebrationState(q);
  const badge=n('span','publication-badge state-'+current);
  badge.setAttribute('role','img');badge.setAttribute('aria-label',VISIBILITY_LABELS[current]);outer.append(badge);
  const field=n('label','editor-language-choice','Visibilité'),select=n('select');
@@ -2903,7 +2904,12 @@ function publicationActions(kind,q){
    select.value=current;return;
   }
   select.disabled=true;badge.textContent='En cours…';
-  const success=await serverPublish(editorPageModel.publicationIntent(kind,q,chosen),{flushContent:false});
+  if(selectPage&&!await selectPage()){
+   select.value=current;badge.textContent='';select.disabled=false;return;
+  }
+  const success=managed
+   ?privateEdit&&page()?.id===q.id&&await publishPrivatePage(chosen==='published'?'publish':'unpublish',chosen)
+   :await serverPublish(editorPageModel.publicationIntent(kind,q,chosen),{flushContent:false});
   if(success){q.visibility=chosen;render();}
   else{select.value=current;badge.textContent='';select.disabled=false;}
  };
@@ -2949,12 +2955,12 @@ async function changePageMenuLabel(p){
   status.textContent='✓ Nom du menu modifié, sans changer le titre, le contenu ni les droits de la page.';
  }catch(error){siteNotice('Nom du menu conservé en brouillon : '+(error.message||error));render()}
 }
-function attachPagePublicationControls(list,group){
+function attachPagePublicationControls(list,group,navigation){
  if(!IS_STAGE||preview)return;
  // M033: one row, one ... menu per page. The old general pages received
  // a second details widget here for visibility; reuse the existing widget
  // that already handles moving, deleting and choosing the home instead.
- for(const p of editorPageModel.groupPages(db.pages,group)){
+ for(const {page:p,managed} of navigation){
   const choose=[...list.querySelectorAll('button.item')].find(x=>x.dataset.pageId===p.id);
   if(!choose)continue;
   let row=choose.closest('.general-page-row');
@@ -2972,11 +2978,17 @@ function attachPagePublicationControls(list,group){
   // Ensure the page editor and publication controls appear in THIS single
   // panel, before the retained ordering/duplication/deletion actions.
   const actions=n('div','m033-single-page-menu-actions');
-  actions.append(b('Modifier le nom',()=>void changePageMenuLabel(p),'sm'));
-  actions.append(publicationActions('page',p));
+  const targetTab=group==='celebration'?'celebrations':group==='footer'?'footer':'pages';
+  const selectPage=()=>navigateEditorPage(targetTab,p.id,managed);
+  actions.append(b('Modifier le nom',async()=>{
+   if(!await selectPage())return;
+   if(managed)await changeManagedPageMenuLabel();
+   else await changePageMenuLabel(db.pages.find(q=>q.id===p.id));
+  },'sm'));
+  actions.append(publicationActions('page',p,{selectPage}));
   if(group==='celebration'){
    const deletion=editorPageCommands.deletionPlan(db,p,STAGE_SEED?.celebrationId);
-   if(deletion.allowed){
+   if(!managed&&deletion.allowed){
     const remove=b('Supprimer la page',()=>removeCustomPage(p),'sm');
     remove.classList.add('danger');actions.append(remove);
    }else{
@@ -2985,7 +2997,7 @@ function attachPagePublicationControls(list,group){
    }
   }
   menu.prepend(actions);
-  const state=stateOfPage(p);
+  const state=editorPageVisibility(p,managed);
   const badge=n('span','inline-page-state state-'+state);
   badge.setAttribute('role','img');
   badge.setAttribute('aria-label',VISIBILITY_LABELS[state]);
@@ -3215,8 +3227,8 @@ function pageWorkspace(group,mount=w){
    const choose=b(label,()=>void navigateEditorPage('celebrations',q.id));
    choose.className='item'+(q.id===p?.id?' active':'');choose.dataset.pageId=q.id;list.append(choose);
   }
-  if(!privateEdit)attachPagePublicationControls(list,'celebration');side.append(list);
-  if(!privateEdit){const actions=n('div','foot');actions.append(b('＋ Page',()=>createPage('celebration')));side.append(actions);}
+  attachPagePublicationControls(list,'celebration',navigation);side.append(list);
+  const actions=n('div','foot');actions.append(b('＋ Page',async()=>{if(!privateEdit||await closePrivatePage())await createPage('celebration')}));side.append(actions);
  }else{
   for(const {page:q,managed} of navigation){
    if(managed){list.append(memberPageRailRow(q,group,p?.id));continue;}
@@ -3239,7 +3251,7 @@ function pageWorkspace(group,mount=w){
    }
    list.append(row);
   }
-  if(!privateEdit)attachPagePublicationControls(list,group);side.append(list);
+  attachPagePublicationControls(list,group,navigation);side.append(list);
   if(!privateEdit){
    const actions=n('div','foot');actions.append(b(group==='footer'?'＋ Page de bas de page':'＋ Page',()=>createPage(group)));
    side.append(actions);
@@ -3251,24 +3263,36 @@ function pageWorkspace(group,mount=w){
  }
  const right=n('section'),head=n('div','editor-head'),info=n('div');
  head.append(info);right.append(head);
- if(IS_STAGE&&!privateEdit&&!preview&&['page','celebration'].includes(p.group)){
+ if(IS_STAGE&&!preview&&['page','celebration'].includes(p.group)){
   const row=n('div','editor-language-row m020-settings');
   row.append(n('strong','','Réglages de la page'));
   row.append(publicationActions('page',canonicalPage()));
   if(adminMembersEnabled)row.append(accessControls('page',canonicalPage()));
   if(adminLanguagesVisible){
    const label=n('label','editor-language-choice','Langue'),picker=n('select');picker.setAttribute('aria-label','Langue');
-   for(const lang of editorLocalization.registry.languages){const opt=n('option','',lang.name);opt.value=lang.id;picker.append(opt)}picker.value=editingLanguageId;
-   picker.onchange=()=>{if(dirty){save();if(dirty)return}editingLanguageId=picker.value;clearLocaleView();selectedBlockId=null;render()};
+   const languages=privateEdit?privateCatalogue?.languageRegistry?.languages:editorLocalization.registry.languages;
+   for(const lang of languages??[]){const opt=n('option','',lang.name);opt.value=lang.id;picker.append(opt)}
+   picker.value=privateEdit?.languageId||editingLanguageId;
+   picker.onchange=async()=>{
+    if(privateEdit){
+     if(dirty&&!await savePrivatePage())return;
+     const language=picker.value,pid=p.id,sid=p.spaceId;
+     if(!await closePrivatePage(true))return;
+     if(sid)await memberPanel.openVersion(sid,pid,language);else await openManagedPage(pid,language);
+    }else{
+     if(dirty){save();if(dirty)return}
+     editingLanguageId=picker.value;clearLocaleView();selectedBlockId=null;render();
+    }
+   };
    label.append(picker);row.append(label);
   }
    // The celebration already has a clear “＋ Page” action.
-   if(p.group!=='celebration')row.append(b('Dupliquer',()=>m018DuplicatePage(canonicalPage()),'sm'));
+   if(p.group!=='celebration'&&!privateEdit)row.append(b('Dupliquer',()=>m018DuplicatePage(canonicalPage()),'sm'));
    row.append(b('Enregistrer',saveCurrentContent,'sm m022-save'));
    right.append(row);
-  if(p.id==='neutral-accueil-general'&&editingLanguageId==='fr')
+  if(!privateEdit&&p.id==='neutral-accueil-general'&&editingLanguageId==='fr')
    right.append(m035EntrySettings(canonicalPage()));
-  if(editingLanguageId!=='fr'){
+  if((privateEdit?.languageId||editingLanguageId)!=='fr'){
    const field=n('label','editor-language-title','Titre de la page dans cette langue');
    const input=n('input');input.type='text';input.maxLength=180;input.value=p.name;
    input.setAttribute('aria-label','Titre traduit de la page');
@@ -3278,7 +3302,6 @@ function pageWorkspace(group,mount=w){
     page().name=next;mark();render();
    };
    field.append(input);right.append(field);
-   const exists=!!editorLocalization.pages[p.id]?.[editingLanguageId];
    right.append(n('small','editor-language-note','Cette version sera publiée avec sa page.'));
   }
  }
@@ -3354,7 +3377,7 @@ function celebrations(){
   const option=n('option','',celebrationLabel(entry));
   option.value=entry.id;option.selected=entry.id===String(window.__PREPARATION_SEED__.celebrationId);select.append(option);
  }
- select.onchange=()=>openCelebration(select.value);
+ select.onchange=async()=>{const destination=select.value;if(privateEdit&&!await closePrivatePage()){select.value=SERVER_ID;return}openCelebration(destination)};
  selector.append(select);w.append(selector);
  const selectedEntry=celebrationEntries().find(x=>x.id===String(window.__PREPARATION_SEED__.celebrationId));
  if(selectedEntry&&!preview){
@@ -3364,10 +3387,10 @@ function celebrations(){
 if(adminMembersEnabled){
   if(privateCatalogue?.celebrationAccessPolicy?.mode&&privateCatalogue.celebrationAccessPolicy.mode!=='PUBLIC')
    publication.append(n('p','hint','Accès historique global conservé jusqu’à la migration. Les nouveaux droits se règlent page par page.'));
-  publication.append(b('Versions privées',()=>showContentVersions(),'sm'));
-  publication.append(b('Compléter les pages standard',()=>completeStandardPages(),'sm'));
+  publication.append(b('Versions privées',async()=>{if(!privateEdit||await closePrivatePage())await showContentVersions()},'sm'));
+  publication.append(b('Compléter les pages standard',async()=>{if(!privateEdit||await closePrivatePage())await completeStandardPages()},'sm'));
  }
-   publication.append(b('Dupliquer',()=>duplicateChoice(selectedEntry),'sm'));
+   publication.append(b('Dupliquer',async()=>{if(!privateEdit||await closePrivatePage())await duplicateChoice(selectedEntry)},'sm'));
    const versions=celebrationMetadata[String(STAGE_SEED.celebrationId)]?.versions||[];
    const versionList=n('details','m030-version-list');
    versionList.append(n('summary','','Versions de cette célébration (1'+(versions.length?' + '+versions.length:'')+')'));
@@ -4227,31 +4250,39 @@ async function completeStandardPages(){
 async function refreshPrivateCatalogue(){
  privateCatalogue=await memberPanel.readContent();
 }
+function editorPageVisibility(p,managed){
+ if(!managed)return stateOfPage(p);
+ return privateCatalogue?.pageReleases?.some(r=>r.pageId===p.id)?'published':p.visibility==='hidden'?'hidden':'draft';
+}
 async function navigateEditorPage(targetTab,pageId,managed=false){
- if(privateBusy||privateEdit&&page()?.id===pageId)return;
- if(privateEdit&&!await closePrivatePage())return;
- if(!managed){enter(targetTab,pageId);return;}
- if(dirty){save();if(dirty)return;}
+ if(privateBusy)return false;
+ if(privateEdit&&page()?.id===pageId)return true;
+ if(privateEdit&&!await closePrivatePage())return false;
+ if(!managed){enter(targetTab,pageId);return !privateEdit&&id===pageId;}
+ if(dirty){save();if(dirty)return false;}
  await openManagedPage(pageId);
+ return !!privateEdit&&id===pageId;
 }
 function memberPageRailRow(p,group,activeId){
  const targetTab=group==='celebration'?'celebrations':group==='footer'?'footer':'pages';
- const choose=b((group==='celebration'?'✧ ':'')+p.name,()=>void navigateEditorPage(targetTab,p.id,true));
+ const choose=b((group==='celebration'?'✧ ':'')+localizedLabel(p),()=>void navigateEditorPage(targetTab,p.id,true));
  choose.className='item'+(p.id===activeId?' active':'');choose.dataset.pageId=p.id;
  choose.title='Réservé aux inscrits';
- const row=n('div','general-page-row');
- const state=privateCatalogue.pageReleases?.some(r=>r.pageId===p.id)?'published':p.visibility==='hidden'?'hidden':'draft';
- const badge=n('span','inline-page-state state-'+state);badge.setAttribute('role','img');
- badge.setAttribute('aria-label',VISIBILITY_LABELS[state]);badge.title=VISIBILITY_LABELS[state];
- const options=n('details','page-options'),summary=n('summary','','⋯');
- summary.setAttribute('aria-label','Actions pour la page '+p.name);
- const menu=n('div','page-options-menu');
- menu.append(b('Ouvrir les réglages',async()=>{
-  await navigateEditorPage(targetTab,p.id,true);
-  if(privateEdit&&page()?.id===p.id)w.querySelector('.member-page-settings select')?.focus();
- },'sm'));
- options.append(summary,menu);row.append(choose,badge,options);
+ const row=n('div','general-page-row');row.append(choose);
  return row;
+}
+async function changeManagedPageMenuLabel(){
+ if(!privateEdit?.renameMenu||privateBusy||preview)return;
+ const controller=privateEdit,current=page();
+ const label=await sitePrompt('Nom affiché dans le menu (indépendant du titre de la page) :',current.menuLabel||current.name);
+ if(label===null||privateEdit!==controller||label.trim()===(current.menuLabel||current.name))return;
+ privateBusy=true;
+ try{
+  const updated=await controller.renameMenu(label.trim());
+  if(!updated||updated.id!==current.id)throw Error('Nom de menu non confirmé');
+  current.menuLabel=updated.menuLabel;render();status.textContent='✓ Nom du menu modifié.';
+ }catch(error){siteNotice(error.message);}
+ finally{privateBusy=false;}
 }
 async function openManagedPage(pageId,language='fr'){
  try{
@@ -4263,6 +4294,7 @@ async function openManagedPage(pageId,language='fr'){
   await openPrivatePage({languageId:language,page:localized(),
    save:async({name,blocks})=>{const original=clone(canonical());if(language==='fr'){original.name=name;original.blocks=blocks}else original.translations={...original.translations,[language]:{name,blocks}};return command('save',{pages:[original]})},
    reload:async()=>{await refreshPrivateCatalogue();return localized()},
+   renameMenu:label=>command('rename-menu',{id:pageId,menuLabel:label}),
    publish:()=>command('publish',{kind:'page',id:pageId}),unpublish:(visibility='draft')=>command('unpublish',{kind:'page',id:pageId,visibility}),
    isPublished:()=>privateCatalogue.pageReleases.some(r=>r.pageId===pageId)});
  }catch(e){siteNotice(e.message)}
@@ -4384,7 +4416,7 @@ async function openPrivatePage(controller){
  if(privateEdit)return;
  privateReturn={db,id,tab};privateEdit=controller;
  db={...db,pages:[{...clone(controller.page),group:controller.page.group||'celebration'}],_serverPending:false};
- id=controller.page.id;tab='celebrations';preview=false;dirty=false;
+ id=controller.page.id;tab=controller.page.group==='page'?(controller.page.placement==='footer'?'footer':'pages'):'celebrations';preview=false;dirty=false;
  selectedBlockId=null;blockEditSession=null;clearLocaleView();editingLanguageId='fr';
  resetUndoHistory();render();
 }
@@ -4407,7 +4439,7 @@ async function savePrivatePage(){
   const saved=await privateEdit.save({name:current.name,blocks:clone(current.blocks)});
   if(!saved||saved.id!==id)throw Error('Confirmation de page invalide');
   db.pages=[{...clone(saved),group:saved.group||'celebration'}];dirty=false;db._serverPending=false;
-  resetUndoHistory();render();status.textContent='✓ Page enregistrée.';
+  resetUndoHistory();el('save-btn').textContent='Enregistrer';render();status.textContent='✓ Page enregistrée.';
   return true;
  }catch(e){status.textContent='❌ Enregistrement canonique refusé : '+(e.message||e);return false}
  finally{privateBusy=false;render();}
@@ -4420,42 +4452,20 @@ async function reloadPrivatePage(){
  finally{privateBusy=false;render();}
 }
 async function publishPrivatePage(action,visibility='draft'){
- if(!privateEdit||privateBusy)return;
- if(dirty&&!await savePrivatePage())return;
+ if(!privateEdit||privateBusy)return false;
+ if(dirty&&!await savePrivatePage())return false;
  privateBusy=true;
- try{await privateEdit[action](visibility);if(action==='unpublish')page().visibility=visibility;render();status.textContent=action==='publish'?'✓ Page publiée explicitement.':'✓ Page dépubliée.';}
- catch(e){status.textContent='❌ Publication refusée : '+(e.message||e)}
+ try{
+  await privateEdit[action](visibility);
+  if(action==='unpublish')page().visibility=visibility;
+  render();status.textContent=action==='publish'?'✓ Page publiée explicitement.':'✓ Page dépubliée.';
+  return true;
+ }catch(e){status.textContent='❌ Publication refusée : '+(e.message||e);return false}
  finally{privateBusy=false;render();}
-}
-function privatePageWorkspace(){
- const selectors=n('div','editor-language-row member-page-settings');
- const langLabel=n('label','editor-language-choice','Langue'),lang=n('select');lang.setAttribute('aria-label','Langue');
- for(const {id,name} of editorLocalization.registry.languages){
-  const option=n('option','',name);option.value=id;lang.append(option);
- }
- lang.value=privateEdit.languageId||'fr';
- lang.onchange=async()=>{if(dirty&&!await savePrivatePage())return;const language=lang.value,pid=page().id,sid=page().spaceId;await closePrivatePage(true);if(sid)await memberPanel.openVersion(sid,pid,language);else await openManagedPage(pid,language)};
- langLabel.append(lang);selectors.append(langLabel);
- if(adminMembersEnabled)selectors.append(accessControls('page',page()));
- else selectors.append(n('p','m021-private-warning','Page privée existante : les droits sont conservés. Réactivez le mode complet pour les modifier.'));
- const visibilityLabel=n('label','editor-language-choice','Visibilité'),visibility=n('select');visibility.setAttribute('aria-label','Visibilité de la page');
- for(const [value,label]of [['draft','Brouillon'],['published','Visible'],['hidden','Masqué']]){const option=n('option','',label);option.value=value;visibility.append(option)}visibility.value=privateEdit.isPublished()?'published':page().visibility==='hidden'?'hidden':'draft';
- visibility.onchange=()=>void publishPrivatePage(visibility.value==='published'?'publish':'unpublish',visibility.value);visibilityLabel.append(visibility);selectors.prepend(visibilityLabel);w.append(selectors);
- const actions=n('div','member-spaces-actions');
- const back=b('← Célébrations',()=>closePrivatePage());
- const saveButton=b('Enregistrer',()=>void savePrivatePage());
- const reload=b('Recharger',()=>void reloadPrivatePage());
- const publish=b('Publier cette page',()=>void publishPrivatePage('publish'));
- const unpublish=b('Dépublier cette page',()=>void publishPrivatePage('unpublish'));
- back.disabled=privateBusy;saveButton.disabled=privateBusy;
- reload.disabled=privateBusy;publish.disabled=privateBusy;unpublish.disabled=privateBusy;
- actions.append(back,saveButton,reload);
- w.append(actions,n('h2','',page().name));
- const editor=n('div','celebration-editor');w.append(editor);pageWorkspace(page().group==='page'?(page().placement==='footer'?'footer':'page'):'celebration',editor);
 }
 // M031/4: same responsive workspace pattern as Espace Jeunesse, preserving
 // the real original editor controls, publication callbacks, D1 rules and Undo.
-let m031SettingsOpen=false,m031BreakpointsBound=false,m036SettingsDismissBound=false;
+let m031SettingsOpen=null,m031BreakpointsBound=false,m036SettingsDismissBound=false;
 const m031Desktop=()=>window.matchMedia('(min-width:1051px)').matches;
 function m031ReflowRail(){
  const shell=document.querySelector('.stage-editor'),panel=shell?.querySelector('.m031-rail-pages');
@@ -4530,59 +4540,51 @@ function m031UpgradeAdmin(){
  let workbar=main.querySelector(':scope > .m031-workbar');
  if(!workbar){
   workbar=n('div','m031-workbar');
-  const head=n('div','m031-workbar-head'),title=n('span','m031-workbar-title','Réglages et actions');
-  const dot=n('span','m031-state-dot');dot.setAttribute('role','img');
-  const details=n('details','m031-settings-details');
-  const summary=n('summary','','⚙');
-  summary.setAttribute('aria-label','Réglages de la page et de la célébration');
-  summary.title='Réglages';
-  details.append(summary,n('div','m031-settings-fields'));
-  details.addEventListener('toggle',()=>{if(details.isConnected)m031SettingsOpen=details.open});
+  const head=n('div','m031-workbar-head');
+  const controls=n('div','m031-settings-group');
+  for(const [scope,label] of [['celebration','Paramètres de la célébration'],['page','Paramètres de la page']]){
+   const details=n('details','m031-settings-details');
+   details.dataset.settingsScope=scope;
+   details.append(n('summary','',label),n('div','m031-settings-fields'));
+   details.addEventListener('toggle',()=>{
+    if(!details.isConnected||details.hidden)return;
+    if(details.open){
+     m031SettingsOpen=scope;
+     for(const other of controls.querySelectorAll('details'))if(other!==details)other.open=false;
+    }else if(m031SettingsOpen===scope)m031SettingsOpen=null;
+   });
+   controls.append(details);
+  }
   const slot=n('div','m031-toolbar-slot');
-  head.append(title,dot,details,slot);
+  head.append(controls,slot);
   workbar.append(head);main.prepend(workbar);
  }
- const settings=workbar.querySelector('.m031-settings-details');
- // M036: click outside or press Escape closes Settings, matching Espace
- // Jeunesse. Bound once to the document to survive normal editor redraws.
+ // Each menu owns only its own form; no duplicate public/private editor.
+ const settings=[...workbar.querySelectorAll('.m031-settings-details')];
+ for(const details of settings){
+  const scope=details.dataset.settingsScope,body=details.querySelector('.m031-settings-fields');
+  const form=editTab&&!preview?w.querySelector(scope==='celebration'
+   ?'.celebration-publication-controls':'.editor-language-row.m020-settings'):null;
+  body.replaceChildren(...(form?[form]:[]));
+  details.hidden=!form;
+  details.open=!!form&&m031SettingsOpen===scope;
+ }
  if(!m036SettingsDismissBound){
   m036SettingsDismissBound=true;
-  const closeSettings=()=>{const current=document.querySelector('.m031-settings-details');
-   if(current?.open){current.open=false;m031SettingsOpen=false}
+  const closeSettings=target=>{
+   for(const details of document.querySelectorAll('.m031-settings-details[open]')){
+    if(!target||!details.contains(target)){
+     if(m031SettingsOpen===details.dataset.settingsScope)m031SettingsOpen=null;
+     details.open=false;
+    }
+   }
   };
-  document.addEventListener('pointerdown',event=>{
-   const current=document.querySelector('.m031-settings-details');
-   if(current?.open&&!current.contains(event.target))closeSettings();
-  },true);
-  document.addEventListener('keydown',event=>{
-   if(event.key==='Escape')closeSettings();
-  });
+  document.addEventListener('pointerdown',event=>closeSettings(event.target),true);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeSettings();});
  }
- const settingsBody=workbar.querySelector('.m031-settings-fields');
- const dot=workbar.querySelector('.m031-state-dot');
  const toolbar=main.querySelector('.topbar')||shell.querySelector('.topbar');
  const slot=workbar.querySelector('.m031-toolbar-slot');
  if(toolbar&&toolbar.parentElement!==slot)slot.append(toolbar);
- settingsBody.replaceChildren();
- if(editTab&&!privateEdit&&!preview){
-  // Move the actual settings and publication controls, never copy them.
-  const publication=w.querySelector('.celebration-publication-controls');
-  if(publication)settingsBody.append(publication);
-  const pageSettings=w.querySelector('.editor-language-row.m020-settings');
-  if(pageSettings)settingsBody.append(pageSettings);
- }
- const hasSettings=settingsBody.children.length>0;
- settings.hidden=!hasSettings;
- settings.open=hasSettings&&m031SettingsOpen;
- const state=editTab&&!privateEdit?tab==='celebrations'?
-  celebrationState(celebrationEntries().find(e=>e.id===SERVER_ID)||{id:SERVER_ID,visibility:'hidden'}):
-  stateOfPage(canonicalPage()):null;
- dot.hidden=!state;
- if(state){
-  dot.className='m031-state-dot state-'+state;
-  dot.setAttribute('aria-label',VISIBILITY_LABELS[state]||state);
-  dot.title=VISIBILITY_LABELS[state]||state;
- }
  let panel=w.querySelector('.layout > aside.panel');
  if(editTab&&panel){
   panel.classList.add('m031-rail-pages');
@@ -4603,10 +4605,10 @@ function render(){
  applyAdminMenu();
  const inMembers=['members-spaces','participants'].includes(tab);
  document.querySelector('.stage-editor')?.classList.toggle('is-catalogue',inMembers);
- const result=renderEditorFrame({IS_STAGE,document,STAGE_SEED,page,pageSlug,stateOfPage,editorDragState,editorDragFinish,undoAnchor,resetUndoHistory,ensureUndoButton,applyPalette,w,tab,preview,el,pages,footerPages,celebrations:privateEdit?privatePageWorkspace:celebrations,media,userGuide,settings,memberSpaces});
+ const result=renderEditorFrame({IS_STAGE,document,STAGE_SEED,page,pageSlug,stateOfPage,editorDragState,editorDragFinish,undoAnchor,resetUndoHistory,ensureUndoButton,applyPalette,w,tab,preview,el,pages,footerPages,celebrations,media,userGuide,settings,memberSpaces});
  m031UpgradeAdmin();
  for(const key of ['save-btn','preview-btn','undo-btn','status']){
-  const control=el(key);if(control)control.hidden=inMembers||!!privateEdit&&key==='save-btn';
+  const control=el(key);if(control)control.hidden=inMembers;
  }
  if((inMembers||privateEdit)&&el('view-site-btn'))el('view-site-btn').hidden=true;
  syncSecondarySave();

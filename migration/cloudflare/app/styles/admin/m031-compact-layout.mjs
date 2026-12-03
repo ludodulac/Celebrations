@@ -17,19 +17,17 @@ export const M031_COMPACT_LAYOUT_CSS = `
  backdrop-filter:blur(10px)
 }
 .stage-editor.m031-compact .m031-workbar-head{display:flex;align-items:center;gap:7px;min-height:44px}
-.stage-editor.m031-compact .m031-workbar-title{font:700 12px system-ui,sans-serif;white-space:nowrap}
-.stage-editor.m031-compact .m031-state-dot{width:12px;height:12px;flex:none;border-radius:50%;background:#99a3ae}
-.stage-editor.m031-compact .m031-state-dot.state-published{background:#29a568}
-.stage-editor.m031-compact .m031-state-dot.state-draft{background:#e7a348}
-.stage-editor.m031-compact .m031-state-dot.state-hidden{background:#99a3ae}
-.stage-editor.m031-compact .m031-settings-details{position:relative;flex:0 0 37px;z-index:112}
+.stage-editor.m031-compact .m031-settings-group{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.stage-editor.m031-compact .m031-settings-details{position:static;flex:none;z-index:112;margin:0}
 .stage-editor.m031-compact .m031-settings-details>summary{
- width:37px;height:40px;display:grid;place-items:center;cursor:pointer;
- list-style:none;font-size:20px;border:1px solid #d6dfe4;border-radius:8px;background:#f7f9fa
+ min-height:40px;padding:7px 10px;display:grid;place-items:center;cursor:pointer;
+ list-style:none;font:650 13px/1.2 system-ui,sans-serif;border:1px solid #d6dfe4;border-radius:8px;
+ background:#f7f9fa;text-align:center
 }
+.stage-editor.m031-compact .m031-settings-details>summary:focus-visible{outline:2px solid #237352;outline-offset:2px}
 .stage-editor.m031-compact .m031-settings-details>summary::-webkit-details-marker{display:none}
 .stage-editor.m031-compact .m031-settings-fields{
- position:absolute;left:0;top:calc(100% + 6px);z-index:114;
+ position:absolute;left:6px;top:calc(100% + 6px);z-index:114;
  width:min(600px,calc(100vw - 350px));max-width:calc(100vw - 24px);
  padding:12px;border:1px solid #d6dfe5;border-radius:10px;background:white;
  box-shadow:0 12px 35px #26374733;max-height:70dvh;overflow:auto;display:grid;gap:12px
@@ -126,17 +124,17 @@ export const M031_COMPACT_LAYOUT_CSS = `
 }
 @media(max-width:700px){
  .stage-editor.m031-compact .m031-workbar{padding:4px 6px;margin-bottom:6px}
- .stage-editor.m031-compact .m031-workbar-head{gap:4px;min-height:42px}
- .stage-editor.m031-compact .m031-workbar-title{
-  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
- }
+ .stage-editor.m031-compact .m031-workbar-head{gap:4px;min-height:42px;flex-wrap:wrap}
+ .stage-editor.m031-compact .m031-settings-group{gap:4px;width:100%}
+ .stage-editor.m031-compact .m031-settings-group>.m031-settings-details{flex:1}
+ .stage-editor.m031-compact .m031-settings-details>summary{width:auto;height:auto;min-height:36px;font-size:12px}
+ .stage-editor.m031-compact .m031-toolbar-slot{flex-basis:100%}
  .stage-editor.m031-compact .m031-workbar .actions{gap:4px!important}
  .stage-editor.m031-compact .m031-workbar .actions>.btn{
   min-height:42px!important;height:42px!important;padding:5px 6px!important;
   font-size:clamp(10px,3vw,12px)!important
  }
  .stage-editor.m031-compact .m031-workbar .actions>#undo-btn{flex-basis:39px;max-width:39px!important}
- .stage-editor.m031-compact .m031-settings-details{flex-basis:36px}
  .stage-editor.m031-compact .m031-settings-fields{
   width:min(330px,calc(100vw - 28px));max-width:calc(100vw - 28px);
   grid-template-columns:minmax(0,1fr);max-height:63dvh

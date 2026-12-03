@@ -15,8 +15,9 @@ test('M031/4: real editor toolbar and navigation are MOVED, not cloned, and surv
  assert.match(admin,/m031UpgradeAdmin\(\)/);
  assert.match(admin,/slot\.append\(toolbar\)/);
  assert.match(admin,/nav\.append\(siteLink\)/);
- assert.match(admin,/settingsBody\.append\(publication\)/);
- assert.match(admin,/settingsBody\.append\(pageSettings\)/);
+ assert.match(admin,/details\.dataset\.settingsScope=scope/);
+ assert.match(admin,/\.celebration-publication-controls':'\.editor-language-row\.m020-settings/);
+ assert.match(admin,/body\.replaceChildren\(\.\.\.\(form\?\[form\]:\[\]\)\)/);
  assert.match(admin,/m031SettingsOpen/);
  assert.match(admin,/rail\.append\(panel\)/);
  assert.match(admin,/layout\.prepend\(panel\)/);

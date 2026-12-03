@@ -173,6 +173,7 @@ export function mountExistingEditorMemberSpaces(root,{
         if(!result||!find())throw Error('Rechargement impossible');
         return localized(find());
       },
+      renameMenu:label=>command('rename-menu',{id:pageId,spaceId,menuLabel:label}),
       publish:async()=>{if(!snapshot.spaceReleases.some(s=>s.spaceId===spaceId))await command('publish',{kind:'space',id:spaceId});return command('publish',{kind:'page',id:pageId,spaceId})},
       unpublish:(visibility='draft')=>command('unpublish',{kind:'page',id:pageId,spaceId,visibility}),
       isPublished:()=>!!snapshot?.pageReleases?.some(x=>x.pageId===pageId)

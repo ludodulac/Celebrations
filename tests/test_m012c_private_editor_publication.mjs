@@ -479,3 +479,22 @@ test('Switching page access keeps the celebration page in the same position',asy
   }
  }finally{f.close()}
 });
+
+test('A private menu label updates only that label, without releasing content or rewriting rights',async()=>{
+ const f=await fixture();try{
+  const {root}=await f.create();
+  assert.equal((await f.publish('page',root)).status,200);
+  const old=structuredClone(f.state);
+  const reply=await f.send({action:'rename-menu',id:root,menuLabel:'Préparation du jour'});
+  assert.equal(reply.status,200,JSON.stringify(reply));
+  for(const a of [['drafts'],['published','drafts']]){
+   const get=s=>a.reduce((o,k)=>o[k],s)['41'].pages.find(p=>p.id===root);
+   const p=get(f.state),prior=get(old);
+   assert.equal(p.menuLabel,'Préparation du jour');
+   const {menuLabel,...rest}=p;assert.deepEqual(rest,prior);
+  }
+  assert.deepEqual(f.state.published.privateReleaseRevisions,old.published.privateReleaseRevisions);
+  assert.equal((await f.send({action:'rename-menu',id:root,menuLabel:'Invalid\nMenu'})).status,400);
+  assert.equal((await f.send({action:'rename-menu',id:root,menuLabel:'Denied'},PART)).status,401);
+ }finally{f.close()}
+});

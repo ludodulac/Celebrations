@@ -179,13 +179,14 @@ export async function listAuthorizedPrivatePages(request,env,{
     if(!page)continue;
     const view=await pageView(page,loaders,languageId); // only after the gate
     if(!view)continue;
-    const searchable=[view.name,...view.blocks.map(x=>x.text||'')].join(' ').toLocaleLowerCase();
+    const menuName=typeof page.menuLabel==='string'&&page.menuLabel.trim()&&page.menuLabel.length<=95?page.menuLabel:view.name;
+    const searchable=[view.name,menuName,...view.blocks.map(x=>x.text||'')].join(' ').toLocaleLowerCase();
     if(query&&!searchable.includes(query))continue;
     // Only obtain the space label after this particular page passed the gate.
     // No list of candidate spaces or labels from inaccessible/empty spaces.
     const space=view.spaceId?await loaders.loadPublishedSpace(view.spaceId):null;
     const spaceName=space&&typeof space.name==='string'?space.name.slice(0,120):null;
-    results.push({id:view.id,name:view.name,celebrationId:view.celebrationId,
+    results.push({id:view.id,name:menuName,celebrationId:view.celebrationId,
       ...(view.spaceId?{spaceId:view.spaceId,...(spaceName?{spaceName}:{})}:{}),languageId:view.languageId,requestedLanguageId:view.requestedLanguageId,usedFallback:view.usedFallback,availableLanguageIds:view.availableLanguageIds});
     if(results.length>=limit)break;
   }

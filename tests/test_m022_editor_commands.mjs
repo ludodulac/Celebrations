@@ -27,7 +27,7 @@ test('public status and unsaved content are independent',()=>{
   {kind:'page',pageId:'preparation-101',visibility:'hidden'});
 });
 test('one content save command is bound to both visible buttons',()=>{
- assert.match(client,/function saveCurrentContent\(\)\{if\(IS_STAGE\)\{save\(\);void serverSave\(\)\}else save\(true\)\}/);
+ assert.match(client,/function saveCurrentContent\(\)\{if\(privateEdit\)\{void savePrivatePage\(\);return\}if\(IS_STAGE\)\{save\(\);void serverSave\(\)\}else save\(true\)\}/);
  assert.match(client,/el\('save-btn'\)\.onclick=saveCurrentContent/);
  assert.match(client,/b\('Enregistrer',saveCurrentContent,'sm m022-save'\)/);
  assert.match(client,/function syncSecondarySave\(\)/);
@@ -35,18 +35,17 @@ test('one content save command is bound to both visible buttons',()=>{
  assert.match(css,/79b998/);
 });
 test('no duplicate button in celebration page settings or private page editor',()=>{
- assert.match(client,/if\(p\.group!=='celebration'\)row\.append\(b\('Dupliquer'/);
- const privatePage=client.slice(client.indexOf('function privatePageWorkspace('),client.indexOf('function render(){'));
- assert.doesNotMatch(privatePage,/b\('Dupliquer'/);
- assert.match(client,/b\('＋ Page',\(\)=>createPage\('celebration'\)\)/);
+ assert.match(client,/if\(p\.group!=='celebration'&&!privateEdit\)row\.append\(b\('Dupliquer'/);
+ assert.doesNotMatch(client,/function privatePageWorkspace\(/);
+ assert.match(client,/b\('＋ Page',async\(\)=>\{if\(!privateEdit\|\|await closePrivatePage\(\)\)await createPage\('celebration'\)/);
 });
 test('every historical stage keeps a meaningful clickable menu, never a dead ellipsis',()=>{
  const chunk=client.slice(client.indexOf('function attachPagePublicationControls('),client.indexOf('function pageWorkspace('));
- assert.match(chunk,/const opts=n\('details','page-options'\)/);
- assert.match(chunk,/menu\.append\(b\('Modifier cette page',\(\)=>enter\('celebrations',p\.id\),'sm'\)\)/);
- assert.match(chunk,/menu\.append\(publicationActions\('page',p\)\)/);
+ assert.match(chunk,/opts=n\('details','page-options'\)/);
+ assert.match(chunk,/actions\.append\(b\('Modifier le nom'/);
+ assert.match(chunk,/actions\.append\(publicationActions\('page',p,\{selectPage\}\)\)/);
  assert.match(chunk,/editorPageCommands\.deletionPlan\(db,p,STAGE_SEED\?\.celebrationId\)/);
- assert.match(chunk,/if\(deletion\.allowed\)\{/);
+ assert.match(chunk,/if\(!managed&&deletion\.allowed\)\{/);
  assert.match(chunk,/Page historique protégée/);
  assert.doesNotMatch(chunk,/opts=null|if\(removable\)/);
  assert.match(chunk,/const choose=\[\.\.\.list\.querySelectorAll\('button\.item'\)\]/);

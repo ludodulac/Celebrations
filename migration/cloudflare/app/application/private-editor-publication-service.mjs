@@ -66,6 +66,10 @@ function blocks(value,depth=0){
  }
  return copy(value);
 }
+function privateMenuLabel(value){
+ if(typeof value!=='string'||!value.trim()||value.trim().length>95||/[\u0000-\u001f\u007f\\]/.test(value))invalid();
+ return value.trim();
+}
 function pageDraft(input,old,id,cid,sid,known,registry){
  if(!obj(input)||own(input,'celebrationId')&&input.celebrationId!==cid||
     own(input,'spaceId')&&input.spaceId!==sid)invalid();
@@ -76,6 +80,8 @@ function pageDraft(input,old,id,cid,sid,known,registry){
   name:name(input.name??input.title??old?.name??old?.title,180),
   blocks:blocks(input.blocks??old?.blocks??[]),accessPolicy,
   privateManaged:true,visibility:old?.visibility==='hidden'?'hidden':'draft',publicationStatus:'draft'};
+ const menuLabel=input.menuLabel??old?.menuLabel;
+ if(menuLabel!==undefined)page.menuLabel=privateMenuLabel(menuLabel);
  if(sid)page.spaceId=sid;
  const versions=input.translations??old?.translations;
  if(versions!==undefined){
@@ -534,10 +540,10 @@ export async function handlePrivateEditorCommand(request,env){
   if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return reply({ok:false,error:'Format invalide'},415);
   const raw=await request.text();if(raw.length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Commande trop volumineuse');
   let b;try{b=JSON.parse(raw)}catch{invalid()}
-  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version'].includes(b.action))invalid();
+  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version','rename-menu'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -559,7 +565,19 @@ export async function handlePrivateEditorCommand(request,env){
    await acknowledgePrivateRelease(env.DB,state.published,cid,state.publishedRevision,releasedSpaces(state.published,cid));
    return reply({...readResult(state,cid),privateReleaseReady:true});
   }
-  if(b.action==='change-version'){changeContentVersion(state,cid,b,registry);changed=true;}else if(b.action==='page-access'){
+  if(b.action==='rename-menu'){
+   if(!stable(b.id)||own(b,'spaceId')&&!stable(b.spaceId))invalid();
+   const label=privateMenuLabel(b.menuLabel),record=state.drafts[cid];
+   const p=record&&getPage(record,b.id,b.spaceId);
+   if(!p||!managedPage(p))missing();
+   const others=b.spaceId?record.spaces.find(s=>s.id===b.spaceId)?.pages:record.pages;
+   if(others?.some(q=>q.id!==p.id&&q.group===p.group&&q.placement===p.placement&&
+    (q.menuLabel||q.name)?.toLocaleLowerCase('fr')===label.toLocaleLowerCase('fr')))conflict();
+   p.menuLabel=label;
+   const pub=state.published.drafts?.[cid],released=pub&&getPage(pub,b.id,b.spaceId);
+   if(released&&state.published.privatePageReleases[b.id]?.celebrationId===cid)released.menuLabel=label;
+   // Menu metadata only. No release, visibility, content or D1 fence is changed.
+  }else if(b.action==='change-version'){changeContentVersion(state,cid,b,registry);changed=true;}else if(b.action==='page-access'){
    if(!stable(b.id))invalid();
    const access=policy(b.accessPolicy,known),r=state.drafts[cid]??=emptyRecord();
    if(access.mode===ACCESS_MODES.SELECTED_TYPES)invalid();
