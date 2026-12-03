@@ -3059,7 +3059,7 @@ function m035EntrySettings(homePage){
   imageUpdates.push(updateImage);updateImage();
   frame.append(thumb);
   group.append(frame,n('small','hint',desktop?
-   'Aperçu d’une zone de 1440 × 600 sous le titre. L’image remplit toute la largeur. Le bas peut être recadré selon la taille de la fenêtre.':
+   'L’image remplit toute la largeur sous le titre. Le bas peut être recadré selon la taille de la fenêtre.':
    'Simulation téléphone : écran 390 × 844, en-tête 62 px. Le recadrage peut varier selon le téléphone.'));
   const actions=n('div','file-actions');
   const choose=b(desktop?'Choisir l’image ordinateur':'Choisir l’image téléphone',()=>{
@@ -3215,7 +3215,7 @@ function pageWorkspace(group,mount=w){
  if(!privateEdit&&IS_STAGE)ensureMemberPanel();
  const listed=editorPageModel.groupPages(db.pages,group);
  const navigation=editorPageModel.navigationPages(privateEdit?privateReturn?.db.pages:db.pages,
-  IS_STAGE&&adminMembersEnabled?privateCatalogue?.record?.pages:[],group);
+  IS_STAGE?privateCatalogue?.record?.pages:[],group);
  if(!listed.length&&!navigation.length){
   if(group!=='footer'){const empty=n('section','panel');empty.append(n('h2','',group==='celebration'?'Pages de la célébration':'Pages'),n('p','','Aucune page pour le moment.'),b('＋ Ajouter une page',()=>createPage(group),'sm primary'));mount.append(empty);}
   if(group==='footer'){
@@ -3233,6 +3233,14 @@ function pageWorkspace(group,mount=w){
  const p=listed.length?page():null,layout=n('div','layout'),side=n('aside','panel');
  if(group==='footer')side.append(n('h2','','Pages de bas de page'));
  const list=n('div',group==='celebration'?'list':'list general-pages-list');
+ if(IS_STAGE&&group==='celebration'&&!privateCatalogue){
+  const notice=n('div','hint');
+  notice.setAttribute('role','status');
+  if(privateCatalogueLoad==='error'){
+   notice.append(n('p','','Liste des pages incomplète.'),b('Réessayer',()=>void loadPrivateCatalogueForRail(),'sm'));
+  }else notice.textContent='Chargement de la liste complète des pages…';
+  side.append(notice);
+ }
  if(group==='celebration'){
   for(const {page:q,managed} of navigation){
    if(managed){list.append(memberPageRailRow(q,group,p?.id));continue;}
@@ -4256,14 +4264,21 @@ function m018LanguagesCategories(parent=w){
   parent.append(panel);
 
  }
-let privateCatalogue=null;
+let privateCatalogue=null,privateCatalogueLoad='idle';
+async function loadPrivateCatalogueForRail(){
+ if(!memberPanel||privateCatalogueLoad==='loading')return;
+ privateCatalogueLoad='loading';
+ try{await refreshPrivateCatalogue();}
+ catch{privateCatalogueLoad='error';}
+ if(['pages','footer','celebrations'].includes(tab))render();
+}
 function ensureMemberPanel(){
  if(memberPanel)return;
  memberPanelRoot=n('div','real-member-spaces');
  memberPanel=M012B.mount(memberPanelRoot,{celebrations:celebrationEntries(),currentCelebrationId:String(STAGE_SEED.celebrationId),
   styleNonce:document.querySelector('script[nonce]')?.nonce,css:M012B.css,onEditPage:openPrivatePage,
   onSessionChange:active=>{if(!active&&privateEdit)closePrivatePage(true);}});
- void memberPanel.readContent().then(value=>{privateCatalogue=value;if(['pages','footer','celebrations'].includes(tab))render()}).catch(()=>{});
+ void loadPrivateCatalogueForRail();
 }
 function memberSpaces(){
  if(!IS_STAGE||typeof M012B==='undefined')return;
@@ -4285,6 +4300,7 @@ async function completeStandardPages(){
 }
 async function refreshPrivateCatalogue(){
  privateCatalogue=await memberPanel.readContent();
+ privateCatalogueLoad='ready';
 }
 function editorPageVisibility(p,managed){
  if(!managed)return stateOfPage(p);
@@ -4463,7 +4479,7 @@ async function closePrivatePage(force=false){
  privateReturn=null;privateEdit=null;dirty=false;preview=false;
  selectedBlockId=null;blockEditSession=null;clearLocaleView();resetUndoHistory();
  await serverLoad();
- try{await refreshPrivateCatalogue()}catch{privateCatalogue=null;}
+ try{await refreshPrivateCatalogue()}catch{privateCatalogue=null;privateCatalogueLoad='error';}
  render();
  return true;
 }

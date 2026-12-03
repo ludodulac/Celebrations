@@ -28,18 +28,21 @@ const draft={ok:true,revision:1,record:{pages:[home],celebrationDates:{}},
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
  ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
- for(const width of [1280,390]){
+ for(const [width,members,retry] of [[1280,true,false],[390,true,false],[1280,false,true]]){
   const tab=await browser.newPage({viewport:{width,height:840},isMobile:width<500,hasTouch:width<500});
   const errors=[];tab.on('pageerror',e=>errors.push(e.message));tab.setDefaultTimeout(8000);
-  let mutations=0;
+  let mutations=0,reads=0;
   await tab.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url());
    if(u.origin!==origin)return route.abort();
    if(u.pathname==='/__editor/demo-preparation')return route.fulfill({contentType:'text/html',body:markup});
-   if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:true}});
+   if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:members}});
    if(u.pathname==='/api/admin/editor-session')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
    if(request.method()!=='GET'){mutations++;return route.fulfill({status:405,json:{ok:false}});}
-   if(u.pathname==='/api/admin/private-editor')return route.fulfill({json:canonical});
+   if(u.pathname==='/api/admin/private-editor'){
+    if(retry&&++reads===1)return route.fulfill({status:503,json:{ok:false,error:'Chargement indisponible'}});
+    return route.fulfill({json:canonical});
+   }
    if(u.pathname==='/api/admin/member-directory')return route.fulfill({json:{ok:true,data:{members:[]}}});
    if(u.pathname==='/api/editor-open-draft')return route.fulfill({json:draft});
    if(u.pathname==='/api/editor-media')return route.fulfill({json:{ok:true,items:[]}});
@@ -48,9 +51,21 @@ try{
   await tab.goto(url,{waitUntil:'domcontentloaded'});
   const selector=width>1000?'.rail .m031-rail-pages':'#workspace .layout > .m031-rail-pages';
   const list=tab.locator(selector);
+  if(retry){
+   await list.getByText('Liste des pages incomplète.').waitFor();
+   await list.getByRole('button',{name:'Réessayer',exact:true}).click();
+  }
   await list.locator('[data-page-id="preparation-102"]').waitFor();
   assert.deepEqual(await list.locator('[data-page-id]').evaluateAll(nodes=>nodes.map(x=>x.dataset.pageId)),
    ['accueil-celebration-102','preparation-102','mercredi-102']);
+  if(!members){
+   assert.equal(await list.getByText('Liste des pages incomplète.').count(),0);
+   assert.equal(mutations,0,'Retry must only read pages');
+   assert.deepEqual(errors,[]);
+   console.log('CELEBRATION_RAIL_RETRY_PASS');
+   await tab.close();
+   continue;
+  }
   assert.equal(await tab.locator('#workspace > .general-page-row, #workspace .celebration-editor > .general-page-row').count(),0);
   const sharedGear=tab.locator('[data-settings-scope="page"]');
   const celebrationGear=tab.locator('[data-settings-scope="celebration"]');
