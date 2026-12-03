@@ -387,6 +387,9 @@ export const M031_COMPACT_LAYOUT_CSS = `
 .stage-editor.m031-compact .compact-media-info .media-card-title{
  font-size:14px;line-height:1.28;margin:0;overflow-wrap:anywhere
 }
+.stage-editor.m031-compact .compact-media-library>.has-media-thumb .media-card-title{
+ font-weight:700
+}
 .stage-editor.m031-compact .compact-media-info .file-usage-links{
  margin:1px 0;gap:2px;line-height:1.25
 }

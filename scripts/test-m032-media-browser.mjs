@@ -112,6 +112,10 @@ try{
   await historical.locator('.library-preview iframe').waitFor();
   await pdfPreview.click();
   assert.equal(await historical.locator('.library-preview iframe').isVisible(),false);
+  const imageTitle=card.locator('.media-card-title .media-open-link');
+  assert.equal(await imageTitle.evaluate(el=>getComputedStyle(el).fontWeight),'700','Image title is bold');
+  assert.equal(await historical.locator('.media-card-title .media-open-link').evaluate(el=>getComputedStyle(el).fontWeight),'400',
+   'Document titles keep their current weight');
   const unusedOnly=page.getByRole('checkbox',{name:'Fichiers inutilisés uniquement'});
   await unusedOnly.check();
   assert.equal(await historical.isVisible(),false);
