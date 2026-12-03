@@ -123,9 +123,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
         !command.typeIds.every(id=>detail.types.some(t=>t.typeId===id)))throw error;
       result={result:member};
     }
-    selected=result.result?.id||'';search='';cursor='';cursors=[];
-    celebrationId=celebration.value;typeId=category.value;
-   },'Membre enregistré et inscrit.');
+    selected=result.id||result.result?.id||'';search='';cursor='';cursors=[];
+    celebrationId='';typeId='';
+   },'Membre enregistré.');
   };
   people.append(form);
   renderDemoMembers();
