@@ -2,7 +2,7 @@
 import copy
 import json
 import sys
-import urllib.request
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -70,9 +70,12 @@ def transform(state, now):
     return candidate
 
 def fetch_pages():
-    request = urllib.request.Request(URL, headers={'Cache-Control': 'no-cache'})
-    with urllib.request.urlopen(request, timeout=20) as res:
-        data = json.load(res)
+    response = subprocess.run(['node', '-e', '''
+const res=await fetch(process.argv[1],{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(20000)});
+if(!res.ok)throw Error('Public Gabriel status: '+res.status);
+process.stdout.write(await res.text());
+''', URL], check=True, stdout=subprocess.PIPE, timeout=25)
+    data = json.loads(response.stdout)
     assert data['ok']
     return data['record']['pages']
 
