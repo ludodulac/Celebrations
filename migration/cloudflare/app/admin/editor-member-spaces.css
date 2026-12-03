@@ -103,6 +103,9 @@
 .member-directory-009b .m019-detail-header p{color:#546069;font-size:.9rem}
 .member-directory-009b .m019-detail-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
 .member-directory-009b .m019-detail-actions .btn,.member-directory-009b .m019-detail-group .btn{margin:0}
+.member-directory-009b .m019-delete-member.btn{color:#8e302b;border-color:#d6a5a2}
+.member-directory-009b .m019-delete-error{color:#8e302b;margin:.35rem 0 0}
+.admin-dialog .member-delete-confirm.btn{color:#fff;background:#9c312b;border-color:#9c312b}
 .member-directory-009b .m019-detail-group{border-top:1px solid #e3e3e3;margin:.45rem 0 0;padding-top:.45rem;min-width:0}
 .member-directory-009b .m019-detail-group h4,.member-directory-009b .m019-detail-group p{margin:0 0 .35rem}
 .member-directory-009b .m019-enrollment-list{list-style:none;padding:0;margin:0 0 .4rem}

@@ -8,7 +8,7 @@ import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword,rest
 import {createContactDirectoryD1,toD1CelebrationId}
   from '../persistence/contact-directory-d1.mjs';
 import {isDirectoryPersonId} from '../domain/contact-directory.mjs';
-import {commitAuditedDirectoryAdmin,DirectoryConflictError,DirectoryDuplicateEmailError}
+import {commitAuditedDirectoryAdmin,DirectoryConflictError,DirectoryDuplicateEmailError,DirectoryDeletionIdentityConflict}
   from './member-directory-admin-transaction.mjs';
 import {
   listPendingIdentityClaims,reviewIdentityClaim,unlinkIdentity,
@@ -217,6 +217,8 @@ export async function handleMemberDirectoryAdmin(request,env,{
     if(e instanceof HistoricalMemberRecoveryConflict) return error(409,
       'Cet ancien compte ne peut pas être récupéré depuis cette fiche. Vérifiez l’adresse, l’inscription et les éventuelles demandes de rapprochement.');
     if(e instanceof RangeError) return error(404,'Élément inexistant');
+    if(e instanceof DirectoryDeletionIdentityConflict) return error(409,
+      'Suppression bloquée : cette fiche et son compte de connexion ne correspondent pas avec certitude. Vérifiez le rattachement de l’ancien compte avant de réessayer.');
     if(e instanceof DirectoryDuplicateEmailError)return error(409,'Cet e-mail existe déjà. Recherchez ce membre pour modifier sa fiche.');
     if(e instanceof DirectoryConflictError) return error(409,'Conflit de version : rechargez les données.');
     // No SQL details, personal data, grant names, or stack in HTTP response.

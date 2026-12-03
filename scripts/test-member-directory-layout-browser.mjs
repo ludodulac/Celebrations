@@ -28,7 +28,7 @@ try{
    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.testSharing.copies.push(text);}}});
    window.open=(url,target,features)=>{window.testSharing.drafts.push({url,target,features});return null;};
   });
-  const errors=[];const mutations=[];let invited=false;
+  const errors=[];const mutations=[];let invited=false,deleted=false;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url());
@@ -40,6 +40,10 @@ try{
    if(u.pathname==='/api/admin/member-directory'){
     if(request.method()==='POST'){
      const command=request.postDataJSON();mutations.push(command);
+     if(command.action==='delete_person'){
+      deleted=true;
+      return route.fulfill({json:{ok:true,result:{deleted:true}}});
+     }
      if(command.action!=='invite_member')return route.fulfill({status:405,json:{ok:false,error:'Test: unexpected action'}});
      invited=true;
      return route.fulfill({json:{ok:true,result:{status:'invited',activationToken:'e'.repeat(64),email:people[0].emailNormalized}}});
@@ -53,7 +57,7 @@ try{
     }
     const query=u.searchParams.get('search');
     const pageTwo=u.searchParams.has('cursor');
-    return route.fulfill({json:{ok:true,data:{members:pageTwo?people.slice(-2):query?people.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())):people,
+    return route.fulfill({json:{ok:true,data:{members:(pageTwo?people.slice(-2):query?people.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())):people).filter(p=>!deleted||p.id!==people[0].id),
      nextCursor:!pageTwo&&!query?'page-two':null}}});
    }
    if(u.pathname==='/api/editor-open-draft')return route.fulfill({json:draft});
@@ -122,6 +126,19 @@ try{
   assert.equal(drafts.length,1);
   assert.equal(drafts[0].features,'noopener,noreferrer');
   assert.deepEqual(mutations.map(m=>m.action),['invite_member']);
+  assert.ok(await detail.getByRole('button',{name:'Révoquer l’accès'}).isVisible());
+  const remove=detail.getByRole('button',{name:'Supprimer le membre'});
+  await remove.click();
+  const confirmation=page.getByRole('dialog',{name:'Supprimer ce membre ?'});
+  await confirmation.getByText(/toutes ses inscriptions et son compte membre seront supprimés/).waitFor();
+  assert.equal(await confirmation.getByRole('button',{name:'Annuler'}).evaluate(el=>el===document.activeElement),true);
+  await confirmation.getByRole('button',{name:'Annuler'}).click();
+  assert.deepEqual(mutations.map(m=>m.action),['invite_member']);
+  await remove.click();
+  await confirmation.getByRole('button',{name:'Supprimer le membre'}).click();
+  await page.getByText('Membre supprimé.',{exact:true}).waitFor();
+  assert.deepEqual(mutations.at(-1),{action:'delete_person',personId:people[0].id,expectedRevision:1,confirmed:true});
+  assert.equal(await row.count(),0);
   assert.deepEqual(errors,[]);
   console.log(`MEMBER_DIRECTORY_LAYOUT_PASS ${width}x${height}`);
   await page.close();

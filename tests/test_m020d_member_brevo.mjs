@@ -156,6 +156,71 @@ function adminMember(f,body,{admin=true}={}){
   body:JSON.stringify(body)
  }),f.env);
 }
+test('Deleting a member removes linked access and frees the email, without touching admin login',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  // Exercise the same e-mail on both sides: deleting a participant must not touch the admin session.
+  f.sqlite.prepare('UPDATE celebrations_admin_sessions SET admin_email=?').run(MAIL);
+  const invite=await adminMember(f,{action:'invite_member',personId:P,verified:true});
+  assert.equal(invite.status,200);
+  const {result:{activationToken:token}}=await invite.json();
+  const activate=()=>f.request({action:'finish_activation',token,email:MAIL,...recovery,
+   password_salt:'a'.repeat(64),password_proof:proof(oldPassword,'a'.repeat(64))});
+  assert.equal((await activate()).status,200);
+  const requestReset=await adminMember(f,{action:'reset_member_password',personId:P,verified:true});
+  assert.equal(requestReset.status,200);
+  const {result:{activationToken:resetToken}}=await requestReset.json();
+  f.sqlite.prepare('INSERT INTO celebrations_participant_sessions(token_hash,participant_email,expires_at) VALUES(?,?,?)')
+   .run(hash('b'.repeat(64)),MAIL,new Date(Date.now()+3600000).toISOString());
+  f.sqlite.prepare('INSERT INTO celebrations_directory_people(id,email_normalized) VALUES(?,?)').run(Q,'other@example.invalid');
+  const cmd={action:'delete_person',personId:P,expectedRevision:0,confirmed:true};
+  assert.equal((await adminMember(f,cmd,{admin:false})).status,401);
+  assert.equal((await adminMember(f,{...cmd,confirmed:false})).status,400);
+  assert.equal((await adminMember(f,{...cmd,expectedRevision:1})).status,409);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
+  f.sqlite.exec(`CREATE TRIGGER reject_test_delete_audit BEFORE INSERT ON celebrations_directory_admin_audit
+   WHEN NEW.action='delete_person' BEGIN SELECT RAISE(ABORT,'test audit failure'); END;`);
+  assert.equal((await adminMember(f,cmd)).status,409);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_member_invitation_bindings WHERE person_id=?').get(P).n,1);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
+  f.sqlite.exec('DROP TRIGGER reject_test_delete_audit');
+  const done=await adminMember(f,cmd);
+  assert.equal(done.status,200,await done.clone().text());
+  assert.deepEqual((await done.json()).result,{deleted:true});
+  for(const [table,column,key] of [
+   ['celebrations_directory_people','id',P],['celebrations_directory_person_celebrations','person_id',P],
+   ['celebrations_participants','email',MAIL],['celebrations_member_invitation_bindings','person_id',P],
+   ['celebrations_member_email_tokens','person_id',P],['celebrations_directory_identity_links','person_id',P],
+   ['celebrations_directory_identity_claims','person_id',P],['celebrations_participant_sessions','participant_email',MAIL]
+  ])assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM '+table+' WHERE '+column+'=?').get(key).n,0,table);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_admin_sessions WHERE admin_email=?').get(MAIL).n,1);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_people WHERE id=?').get(Q).n,1);
+  assert.equal((await f.request({action:'finish_reset',token:resetToken,email:MAIL,password_salt:'a'.repeat(64),
+   password_proof:proof(oldPassword,'a'.repeat(64))})).status,400);
+  const recreate=await adminMember(f,{action:'create_person',email:MAIL,givenName:'Nouvel',familyName:'Essai',celebrationId:'41'});
+  assert.equal(recreate.status,200);
+  const {result:{id}}=await recreate.json();
+  const newInvite=await adminMember(f,{action:'invite_member',personId:id,verified:true});
+  assert.equal(newInvite.status,200);
+  assert.match((await newInvite.json()).result.activationToken,/^[a-f0-9]{64}$/);
+  const pendingDelete=await adminMember(f,{...cmd,personId:id});
+  assert.equal(pendingDelete.status,200);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_member_email_tokens WHERE person_id=?').get(id).n,0);
+
+  assert.equal(f.sqlite.prepare('PRAGMA foreign_key_check').all().length,0);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('Deleting an unlinked historical account by e-mail collision is refused',async()=>{
+ const f=setup();
+ try{
+  f.sqlite.prepare('INSERT INTO celebrations_participants(email,password_hash) VALUES(?,?)').run(MAIL,'old-hash');
+  const response=await adminMember(f,{action:'delete_person',personId:P,expectedRevision:0,confirmed:true});
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/rattachement/);
+  assert.equal(f.sqlite.prepare('SELECT password_hash FROM celebrations_participants WHERE email=?').get(MAIL).password_hash,'old-hash');
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_people WHERE id=?').get(P).n,1);
+ }finally{f.sqlite.close()}
+});
 test('An administrator can renew activation; only the newest link works',async()=>{
  const f=setup(),mock=fakeBrevo();
  try{

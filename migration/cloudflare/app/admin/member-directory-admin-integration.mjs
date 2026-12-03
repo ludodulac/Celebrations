@@ -287,7 +287,19 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
   controls.append(b('Modifier',()=>void editPerson(id)),b('Fermer',()=>{
    clearDetail();[...people.querySelectorAll('.m019-member-row')].find(row=>row.dataset.personId===id)?.focus();
   }));
-  header.append(identity,controls);card.append(header);
+  const deleteError=n('p');deleteError.setAttribute('role','alert');deleteError.className='m019-delete-error';
+  const removeMember=b('Supprimer le membre',async()=>{
+   const yes=await adminDialog(doc,{title:'Supprimer ce membre ?',
+    message:'La fiche de '+(identity.firstChild.textContent)+', toutes ses inscriptions et son compte membre seront supprimés. Ses liens d’accès ne fonctionneront plus. Cette action est définitive.',
+    confirm:'Supprimer le membre',destructive:true});
+   if(!yes)return;
+   deleteError.textContent='';
+   const success=await run(()=>call({method:'POST',action:'delete_person',personId:id,
+    expectedRevision:data.person.revision,confirmed:true}),'Membre supprimé.',deleteError);
+   if(success){clearDetail();addMember.focus();}
+  });
+  removeMember.classList.add('m019-delete-member');controls.append(removeMember);
+  header.append(identity,controls);card.append(header,deleteError);
   const account=n('section');account.className='m019-detail-group';account.append(n('h4','Accès membre'));
   const actions=n('div');actions.className='m019-detail-actions';
   const stateLabel={not_invited:'Invitation à préparer',invited:'Invitation à activer',active:'Compte activé',historical_unlinked:'Ancien compte à récupérer',revoked:'Accès révoqué'};

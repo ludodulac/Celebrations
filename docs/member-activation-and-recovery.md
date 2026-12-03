@@ -6,3 +6,5 @@
 - **Compte actif** : générer un nouveau lien de réinitialisation si nécessaire.
 
 La récupération exige une session d’administration, une fiche inscrite, l’adresse exacte au moment de la confirmation et une méthode de vérification indépendante. Un lien, une invitation existante sur une autre fiche ou une demande de rapprochement en attente bloque la récupération directe. Le rattachement, sa trace et le jeton de réinitialisation sont écrits ensemble. Les jetons restent stockés uniquement sous forme d’empreinte.
+
+**Retirer l’inscription** enlève l’accès à une seule célébration. **Révoquer l’accès** bloque la connexion sans effacer la fiche ni ses inscriptions. **Supprimer le membre** supprime, après confirmation, la fiche, ses inscriptions et le compte membre vérifié qui lui est associé. Les autres comptes, dont l’administration, restent séparés. En cas de conflit avec un ancien compte non rattaché, la suppression est bloquée plutôt que de supprimer un compte sur la seule base de son adresse.

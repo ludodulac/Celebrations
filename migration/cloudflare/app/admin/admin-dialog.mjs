@@ -1,5 +1,5 @@
 // Shared native-site dialog: no browser prompts; text only, focus restored.
-export function adminDialog(document,{title='Confirmer',message='',fields=[],confirm='Valider',cancel='Annuler'}={}){
+export function adminDialog(document,{title='Confirmer',message='',fields=[],confirm='Valider',cancel='Annuler',destructive=false}={}){
  return new Promise(resolve=>{
   const previous=document.activeElement,dialog=document.createElement('dialog');
   dialog.className='admin-dialog';
@@ -26,12 +26,12 @@ export function adminDialog(document,{title='Confirmer',message='',fields=[],con
   }
   const actions=document.createElement('div');actions.className='admin-dialog-actions';
   const no=document.createElement('button');no.type='button';no.textContent=cancel;no.className='btn';
-  const yes=document.createElement('button');yes.type='submit';yes.textContent=confirm;yes.className='btn primary';
+  const yes=document.createElement('button');yes.type='submit';yes.textContent=confirm;yes.className=destructive?'btn member-delete-confirm':'btn primary';
   let finished=false;
   const finish=value=>{if(finished)return;finished=true;dialog.close();dialog.remove();previous?.focus();resolve(value)};
   no.onclick=()=>finish(null);dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null)});
   form.onsubmit=event=>{event.preventDefault();if(form.reportValidity())finish(Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value])))};
   actions.append(no,yes);form.append(actions);dialog.append(form);document.body.append(dialog);dialog.showModal();
-  (form.querySelector('input,select')||yes).focus();
+  (destructive?no:form.querySelector('input,select')||yes).focus();
  });
 }

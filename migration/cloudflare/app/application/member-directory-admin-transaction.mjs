@@ -9,6 +9,7 @@ import {createMemberType, isMemberTypeId, SPACE_VISIBILITIES}
   from '../domain/member-access.mjs';
 import {createCelebrationSpace} from '../domain/celebration-spaces.mjs';
 import {toD1CelebrationId} from '../persistence/contact-directory-d1.mjs';
+import {sha256} from '../../auth-api.mjs';
 
 const abbreviation=value=>{if(typeof value!=='string'||!/^[A-Z0-9][A-Z0-9.-]{0,15}$/.test(value))throw new TypeError('Sigle invalide (1 à 16 lettres ou chiffres)');return value;};
 const P='celebrations_directory_people';
@@ -22,6 +23,7 @@ const A='celebrations_directory_admin_audit';
 const stmt=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const own=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
 export class DirectoryDuplicateEmailError extends Error {}
+export class DirectoryDeletionIdentityConflict extends Error {}
 export class DirectoryConflictError extends Error {
   constructor() {super('Changes detected; reload the directory before retrying');}
 }
@@ -146,6 +148,48 @@ export async function commitAuditedDirectoryAdmin(db,directory,actor,b,
   const guard=(table,checks,checkArgs,operations)=>
     auditedBatch(db,actor,b.action,target,table,expected,operations,checks,checkArgs);
   switch(b.action) {
+    case 'delete_person': {
+      if(b.confirmed!==true)throw new TypeError('Explicit deletion confirmation required');
+      const person=await directory.getPerson(target);
+      if(!person)throw new RangeError('Unknown person');
+      const email=person.emailNormalized;
+      // Do not infer ownership of a historical account merely from an e-mail match.
+      // Refuse conflicting associations, and check the same conditions inside the transaction.
+      const mismatched=(table)=>`NOT EXISTS(SELECT 1 FROM ${table} x
+       WHERE (x.person_id=d.id OR x.participant_email=d.email_normalized)
+       AND (x.person_id<>d.id OR x.participant_email<>d.email_normalized))`;
+      const safeTarget=`EXISTS(SELECT 1 FROM ${P} d WHERE d.id=? AND d.email_normalized=?
+       AND ${mismatched('celebrations_directory_identity_links')}
+       AND ${mismatched('celebrations_member_invitation_bindings')}
+       AND ${mismatched('celebrations_member_email_tokens')}
+       AND NOT EXISTS(SELECT 1 FROM celebrations_directory_identity_claims c
+        WHERE c.participant_email=d.email_normalized AND c.person_id<>d.id)
+       AND (NOT EXISTS(SELECT 1 FROM celebrations_participants p WHERE p.email=d.email_normalized)
+        OR EXISTS(SELECT 1 FROM celebrations_directory_identity_links l
+         JOIN celebrations_directory_identity_claims c ON c.claim_id=l.approved_claim_id
+          AND c.person_id=l.person_id AND c.participant_email=l.participant_email AND c.status='approved'
+          AND c.verification_method IN ('in_person','independent_records','video_verified')
+         WHERE l.person_id=d.id AND l.participant_email=d.email_normalized)))`;
+      const safe=await stmt(db,`SELECT ${safeTarget} AS allowed`,target,email).first();
+      if(!safe?.allowed)throw new DirectoryDeletionIdentityConflict();
+      const loginHash=await sha256('participant:'+email);
+      revision=await guard(P,safeTarget,[target,email],nonce=>{
+        const remove=(table,where,...args)=>op(`DELETE FROM ${table} WHERE ${where}
+         AND ${marker(target,nonce)}`,...args,target,nonce);
+        return [
+          remove('celebrations_member_email_tokens','person_id=?',target),
+          remove('celebrations_participant_sessions','participant_email=?',email),
+          remove('celebrations_member_invitation_bindings','person_id=?',target),
+          remove('celebrations_directory_identity_links','person_id=?',target),
+          remove('celebrations_directory_identity_claims','person_id=?',target),
+          remove(E,'person_id=?',target),remove(L,'person_id=?',target),remove(C,'person_id=?',target),
+          remove('celebrations_login_attempts','identity_hash=?',loginHash),
+          remove('celebrations_participants','email=?',email),
+          remove(P,'id=? AND email_normalized=?',target,email)
+        ];
+      });
+      result={deleted:true};break;
+    }
     case 'update_person': {
       const old=await directory.getPerson(target);
       if(!old)throw new RangeError('Unknown person');
