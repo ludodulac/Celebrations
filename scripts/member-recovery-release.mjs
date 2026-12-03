@@ -73,6 +73,10 @@ if(phase==='preflight'){
  await setVersion(candidate);
  assert.equal(await smoke(),before,'Existing Programme changed during rollout');
  console.log('MEMBER_RECOVERY_CODE_ONLY_PUBLISHED');
+}else if(phase==='verify'){
+ assert.deepEqual(await live(),{id:'8adf0db6-3b8e-4c91-8738-080e5c2e8871',version:'cb3e91b7-cb35-410e-933e-d68eae22c11b'});
+ await smoke();
+ console.log('MEMBER_RECOVERY_ACTIVE_AND_SMOKE_VERIFIED');
 }else if(phase==='rollback'){
  if(!existsSync(marker)){console.log('NO_PRODUCTION_ACTIVATION');process.exit(0);}
  const {candidate}=JSON.parse(readFileSync(marker,'utf8'));
