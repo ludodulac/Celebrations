@@ -242,6 +242,35 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
    await showAssignments(id);
   }catch(e){status.textContent=e.message}
  }
+ function invitationSharing({link,recipient,givenName,reset}){
+  const result=n('div');result.className='m019-link-result';
+  const field=input('text',link);field.readOnly=true;
+  const subject=reset?'Réinitialisation de votre mot de passe':'Activation de votre espace membre';
+  const greeting=givenName?'Bonjour '+givenName+',':'Bonjour,';
+  const intro=reset?'Pour choisir un nouveau mot de passe pour votre espace membre, cliquez sur le lien ci-dessous :':
+   'Votre espace membre est prêt sur le site de la Ronde des Archanges Universelle. Pour activer votre compte et choisir votre mot de passe, cliquez sur le lien ci-dessous :';
+  const message=[greeting,'',intro,'',link,'',
+   'Ce lien personnel est valable 24 heures et ne peut être utilisé qu’une seule fois.','','À bientôt !'].join('\n');
+  const preview=n('textarea');preview.value=message;preview.readOnly=true;preview.rows=7;
+  const fallback=label('Message à transmettre',preview);fallback.hidden=true;
+  const copy=async(value,target,labelText)=>{
+   try{await view.navigator.clipboard.writeText(value);status.textContent=labelText;}
+   catch{
+    if(target===preview)fallback.hidden=false;
+    target.focus();target.select();status.textContent='Le texte est sélectionné. Copiez-le depuis votre navigateur.';
+   }
+  };
+  const actions=n('div');actions.className='m019-detail-actions';
+  actions.append(b('Ouvrir dans Gmail',()=>{
+   // Build the external draft only after an explicit click. Gmail does not send it.
+   const url=new URL('https://mail.google.com/mail/');
+   url.search=new URLSearchParams({view:'cm',fs:'1',to:recipient,su:subject,body:message}).toString();
+   view.open(url.href,'_blank','noopener,noreferrer');
+  }),b('Copier le message complet',()=>copy(message,preview,'Message copié.')),
+   b('Copier le lien',()=>copy(link,field,'Lien copié.')));
+  result.append(label('Lien personnel valable 24 heures : à transmettre uniquement à cette personne',field),actions,fallback);
+  return result;
+ }
  async function showAssignments(id){
   const attempt=++detailEpoch;
   const [data,claims]=await Promise.all([
@@ -281,25 +310,21 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
      fields:historical?[verificationField]:[],confirm:historical?'Rattacher et générer le lien':'Générer le lien'});
     if(!checked)return;
     inviteError.textContent='';
-    let link='',alreadyActive=false;
+    let share=null,alreadyActive=false;
     const completed=await run(async()=>{
      const response=await call({method:'POST',action,personId:id,verified:true,
       ...(historical?{expectedEmail:data.person.emailNormalized,verificationMethod:checked.method}:{})});
      const result=response.result??response;
      if(result.status==='active'&&!reset){alreadyActive=true;return;}
      if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email)throw Error('Lien indisponible');
-     link=doc.location.origin+'/?page=member-area#'+(reset?'reset':'activate')+'='+result.activationToken+'&email='+encodeURIComponent(result.email);
+     const link=doc.location.origin+'/?page=member-area#'+(reset?'reset':'activate')+'='+result.activationToken+'&email='+encodeURIComponent(result.email);
+     share={link,recipient:result.email,givenName:data.person.givenName,reset};
     },reset?'Lien de réinitialisation prêt.':'Lien d’activation prêt.',inviteError);
     if(!completed)return;
     if(alreadyActive)status.textContent='Ce compte est déjà actif. Utilisez le lien de réinitialisation si nécessaire.';
     const current=await showAssignments(id);
-    if(link&&current){
-     const result=n('div');result.className='m019-link-result';
-     const field=input();field.value=link;field.readOnly=true;
-     result.append(label('Lien personnel valable 24 heures : à transmettre uniquement à cette personne',field),
-      b('Copier le lien',async()=>{try{await view.navigator.clipboard.writeText(link);status.textContent='Lien copié.'}
-       catch{field.select();status.textContent='Sélectionnez et copiez le lien.'}}));
-     current.querySelector('.m019-detail-group').append(result);fitBoard();
+    if(share&&current){
+     current.querySelector('.m019-detail-group').append(invitationSharing(share));fitBoard();
     }
    });
    actions.append(invite);account.append(inviteError);

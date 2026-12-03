@@ -23,6 +23,11 @@ try{
   const mobile=width<500;
   const page=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile});
   page.setDefaultTimeout(7500);
+  await page.addInitScript(()=>{
+   window.testSharing={copies:[],drafts:[]};
+   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.testSharing.copies.push(text);}}});
+   window.open=(url,target,features)=>{window.testSharing.drafts.push({url,target,features});return null;};
+  });
   const errors=[];const mutations=[];let invited=false;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
@@ -94,6 +99,28 @@ try{
   const copy=detail.getByRole('button',{name:'Copier le lien'});
   await copy.waitFor();
   if(!mobile){const box=await copy.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=height,'Copy is visible without scrolling');}
+  const expectedLink=await detail.getByLabel(/Lien personnel valable 24 heures/).inputValue();
+  const gmail=detail.getByRole('button',{name:'Ouvrir dans Gmail'});
+  const copyMessage=detail.getByRole('button',{name:'Copier le message complet'});
+  assert.deepEqual(await page.evaluate(()=>window.testSharing),{copies:[],drafts:[]},'No external action runs when a link is generated');
+  if(!mobile){
+   for(const action of [gmail,copyMessage]){
+    const box=await action.boundingBox();
+    assert.ok(box.y>=0&&box.y+box.height<=height,'All three sharing actions are immediately visible');
+   }
+  }
+  await copyMessage.click();await copy.click();await gmail.click();
+  const {copies,drafts}=await page.evaluate(()=>window.testSharing);
+  const draftUrl=new URL(drafts[0].url);
+  assert.equal(draftUrl.origin,'https://mail.google.com');
+  assert.equal(draftUrl.searchParams.get('to'),people[0].emailNormalized);
+  assert.equal(draftUrl.searchParams.get('su'),'Activation de votre espace membre');
+  assert.equal(draftUrl.searchParams.get('body'),copies[0]);
+  assert.match(copies[0],/^Bonjour Camille,/);
+  assert.ok(copies[0].includes(expectedLink));
+  assert.equal(copies[1],expectedLink);
+  assert.equal(drafts.length,1);
+  assert.equal(drafts[0].features,'noopener,noreferrer');
   assert.deepEqual(mutations.map(m=>m.action),['invite_member']);
   assert.deepEqual(errors,[]);
   console.log(`MEMBER_DIRECTORY_LAYOUT_PASS ${width}x${height}`);

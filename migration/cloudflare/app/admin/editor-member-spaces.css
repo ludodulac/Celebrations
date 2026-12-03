@@ -107,8 +107,9 @@
 .member-directory-009b .m019-detail-group h4,.member-directory-009b .m019-detail-group p{margin:0 0 .35rem}
 .member-directory-009b .m019-enrollment-list{list-style:none;padding:0;margin:0 0 .4rem}
 .member-directory-009b .m019-enrollment-list li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.35rem;margin:0;padding:.15rem 0;border-bottom:1px solid #eee}
-.member-directory-009b .m019-enrollment-form,.member-directory-009b .m019-link-result{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;align-items:end}
-.member-directory-009b .m019-link-result{margin:.4rem 0}
+.member-directory-009b .m019-enrollment-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;align-items:end}
+.member-directory-009b .m019-link-result{display:grid;gap:.35rem;margin:.4rem 0}
+.member-directory-009b .m019-link-result textarea{width:100%;resize:vertical;font:inherit}
 .member-directory-009b .m019-link-result input{min-width:0}
 @media(min-width:1000px){
  .member-directory-009b .m019-member-board{grid-template-columns:minmax(250px,.85fr) minmax(0,1.15fr);align-items:stretch;block-size:var(--member-board-height,calc(100dvh - 10rem));min-block-size:16rem}
