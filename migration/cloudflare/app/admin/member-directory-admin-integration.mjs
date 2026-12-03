@@ -253,7 +253,21 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     await showAssignments(id);
     if(link){
      const current=people.querySelector('.m019-assignments');
-     if(current){const dialog=n('dialog');dialog.className='admin-dialog';const field=input();field.value=link;field.readOnly=true;field.maxLength=2048;const copy=b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);copy.textContent='Lien copié'}catch{field.select()}});dialog.append(n('h2','Lien personnel'),label('Valable 24 heures — à transmettre uniquement à cette personne',field),copy,b('Fermer',()=>dialog.close()));dialog.addEventListener('close',()=>dialog.remove(),{once:true});doc.body.append(dialog);dialog.showModal();}
+     if(current){
+      const dialog=n('dialog');dialog.className='admin-dialog';
+      const field=input();field.value=link;field.readOnly=true;field.maxLength=2048;
+      const duration=reset?'24 heures':'7 jours';
+      const subject=reset?'Réinitialisation de votre mot de passe':'Activation de votre espace membre';
+      const greeting=data.person.givenName?'Bonjour '+data.person.givenName+',':'Bonjour,';
+      const message=[greeting,'',reset?'Pour choisir un nouveau mot de passe pour votre espace membre, cliquez sur le lien ci-dessous :':'Votre espace membre est prêt sur le site de la Ronde des Archanges Universelle. Pour activer votre compte et choisir votre mot de passe, cliquez sur le lien ci-dessous :','',link,'','Ce lien personnel est valable '+duration+' et ne peut être utilisé qu’une seule fois.','','À bientôt !'].join('\n');
+      const preview=n('textarea');preview.value=message;preview.readOnly=true;preview.rows=10;preview.setAttribute('aria-label','Message à transmettre');
+      const copyValue=async(value,button,fallback)=>{try{await doc.defaultView.navigator.clipboard.writeText(value);button.textContent='Copié'}catch{fallback.focus();fallback.select()}};
+      const copy=b('Copier uniquement le lien',()=>copyValue(link,copy,field));
+      const copyMessage=b('Copier le message complet',()=>copyValue(message,copyMessage,preview));
+      const mail=b('Envoyer par e-mail',()=>{doc.defaultView.location.href='mailto:'+encodeURIComponent(data.person.emailNormalized)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(message)});
+      dialog.append(n('h2',subject),label('Lien personnel — valable '+duration,field),label('Message',preview),copy,copyMessage,mail,b('Fermer',()=>dialog.close()));
+      dialog.addEventListener('close',()=>dialog.remove(),{once:true});doc.body.append(dialog);dialog.showModal();
+     }
     }
    });
    card.append(invite);
