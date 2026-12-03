@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: celebrations-finalisation-m05-release
+  group: celebrations-gabriel-public-home
   cancel-in-progress: false
 jobs:
   publish-content:
