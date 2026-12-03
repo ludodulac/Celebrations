@@ -255,8 +255,8 @@ body.is-splash-home .m033-splash-image{
  :root{--m036-paper-gutter:clamp(12px,3vw,17px)}
 }
 
-/* Homepage only. Desktop fits the entire image below the actual header.
-   The phone retains its existing crop. */
+/* Homepage only. The cover fills the width and stops at the viewport bottom.
+   The phone retains its existing height and crop. */
 body.is-splash-home .footer{display:none!important}
 body.is-splash-home .site-paper,
 body.is-splash-home.is-neutral-preview .site-paper{
@@ -274,21 +274,23 @@ body.is-splash-home .m033-splash-image{
  max-width:none!important;max-height:none!important
 }
 body.is-splash-home .m033-splash-image{
- object-fit:contain!important;object-position:center!important
+ object-fit:cover!important;object-position:center top!important
 }
 body.is-splash-home .site-menu-bar.has-nav-title{min-height:76px!important}
 @media(min-width:701px){
  body.is-splash-home{
   display:grid!important;height:100svh;grid-template-rows:auto minmax(0,1fr);overflow:visible
  }
+ body.is-splash-home .site-paper,
+ body.is-splash-home.is-neutral-preview .site-paper{width:100%!important}
  body.is-splash-home #stage-main{height:100%}
+ body.is-splash-home .m034-home-flow{max-width:1280px;margin-inline:auto}
 }
 @media(max-width:700px){
  body.is-splash-home .site-menu-bar.has-nav-title{min-height:62px!important}
  body.is-splash-home .m033-splash-enter{
   height:calc(100svh - 62px)!important;min-height:260px!important
  }
- body.is-splash-home .m033-splash-image{object-fit:cover!important;object-position:center top!important}
 
  body.is-splash-home .site-paper,
  body.is-splash-home.is-neutral-preview .site-paper{

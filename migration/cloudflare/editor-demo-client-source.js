@@ -3034,13 +3034,12 @@ function m035EntrySettings(homePage){
  const imageFields=n('div','m048-home-images');
  const imageUpdates=[],legacyCover=firstHomeCoverBlock(homePage.blocks)?.src||'';
  for(const [key,title,ratio] of [
-  ['desktopImage','Image d’accueil — ordinateur','14:9 (ex. 1400 × 900)'],
+  ['desktopImage','Image d’accueil — ordinateur','12:5 (ex. 2400 × 1000)'],
   ['mobileImage','Image d’accueil — téléphone','9:16 (ex. 1080 × 1920)']
  ]){
   const group=n('div','m048-image-field');
   group.append(n('strong','',title),n('small','hint','Proportion conseillée : '+ratio));
-  // The desktop preview keeps the whole image. The phone preview shows
-  // the existing crop below the 62px site header.
+  // The previews simulate each device’s visible cover area.
   const desktop=key==='desktopImage';
   const frame=n('div','m049-home-viewport '+(desktop?'is-desktop':'is-mobile'));
   frame.setAttribute('role','img');
@@ -3060,7 +3059,7 @@ function m035EntrySettings(homePage){
   imageUpdates.push(updateImage);updateImage();
   frame.append(thumb);
   group.append(frame,n('small','hint',desktop?
-   'Image entière, sans recadrage. Aperçu sur un écran de 1440 × 900. Selon l’écran ou le format de l’image, des marges peuvent apparaître.':
+   'Aperçu d’une zone de 1440 × 600 sous le titre. L’image remplit toute la largeur. Le bas peut être recadré selon la taille de la fenêtre.':
    'Simulation téléphone : écran 390 × 844, en-tête 62 px. Le recadrage peut varier selon le téléphone.'));
   const actions=n('div','file-actions');
   const choose=b(desktop?'Choisir l’image ordinateur':'Choisir l’image téléphone',()=>{

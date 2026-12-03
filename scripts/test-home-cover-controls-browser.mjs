@@ -28,7 +28,7 @@ const snapshot={ok:true,revision:1,shared,record:drafts['101'],plans:[],publishe
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
  ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
- for(const [width,height] of [[1440,900],[1366,768],[1024,600],[390,844]]){
+ for(const [width,height] of [[1440,676],[1440,900],[1366,768],[1024,600],[390,844]]){
   const page=await browser.newPage({viewport:{width,height},isMobile:width<500,hasTouch:width<500});
   page.setDefaultTimeout(7500);
   const errors=[];const mutations=[];
@@ -62,9 +62,9 @@ try{
   assert.equal(await page.locator('.canvas img[alt="Ancienne couverture"]').count(),0);
   assert.equal(await page.locator('.canvas img[alt="Illustration éditoriale"]').count(),1);
   const desktopPreview=coverSettings.locator('.m049-home-viewport.is-desktop');
-  assert.equal(await desktopPreview.locator('img').evaluate(img=>getComputedStyle(img).objectFit),'contain');
+  assert.equal(await desktopPreview.locator('img').evaluate(img=>getComputedStyle(img).objectFit),'cover');
   const preview=await desktopPreview.boundingBox();
-  assert.ok(Math.abs(preview.width-(1280/824)*preview.height)<3,'The editor simulates the available desktop space');
+  assert.ok(Math.abs(preview.width-(1440/600)*preview.height)<3,'The editor simulates the available desktop space');
   await page.goto(origin+'/');
   const cover=page.locator('.m033-splash-image');await cover.waitFor();
   const actual=width<500?covers.mobileImage:covers.desktopImage;
@@ -73,18 +73,21 @@ try{
   const geometry=await cover.evaluate(img=>{
    const rect=img.getBoundingClientRect(),style=getComputedStyle(img);
    const header=document.querySelector('.site-menu-bar').getBoundingClientRect();
-   const scale=Math.min(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
+   const scale=Math.max(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
    return {width:rect.width,height:rect.height,top:rect.top,bottom:rect.bottom,fit:style.objectFit,
-    position:style.objectPosition,viewport:innerHeight,headerBottom:header.bottom,
+    position:style.objectPosition,viewport:innerHeight,viewportWidth:document.documentElement.clientWidth,headerBottom:header.bottom,
+    left:rect.left,overflow:getComputedStyle(img.closest('.m033-splash-enter')).overflow,
     imageWidth:img.naturalWidth*scale,imageHeight:img.naturalHeight*scale};
   });
   if(width>700){
-   assert.equal(geometry.fit,'contain');
-   assert.equal(geometry.position,'50% 50%');
+   assert.equal(geometry.fit,'cover');
+   assert.equal(geometry.position,'50% 0%');
+   assert.equal(geometry.overflow,'hidden');
    assert.ok(Math.abs(geometry.top-geometry.headerBottom)<2,'Cover begins after the actual header');
-   assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,'The full cover fits in the first screen');
+   assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,'The cover stops at the bottom of the first screen');
+   assert.ok(Math.abs(geometry.left)<2&&Math.abs(geometry.width-geometry.viewportWidth)<2,'The cover reaches both viewport edges');
    assert.ok(Math.abs(geometry.imageWidth-geometry.imageHeight)<2,'The square artwork is not distorted');
-   assert.ok(geometry.width>geometry.imageWidth,'Letterboxing fits the square artwork in a wide viewport');
+   assert.ok(Math.abs(geometry.width-geometry.imageWidth)<2&&geometry.imageHeight>geometry.height,'Square artwork fills the width and the excess height is cropped');
    await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
    assert.ok(await page.evaluate(()=>window.scrollY>0),'Content below the cover remains reachable');
   }else{
