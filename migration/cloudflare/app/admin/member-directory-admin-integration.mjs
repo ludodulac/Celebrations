@@ -12,13 +12,12 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  const select=(items,value='')=>{const e=n('select');for(const [id,name]of items){const o=n('option',name);o.value=id;e.append(o)}e.value=value;return e};
  const names=[...new Map(celebrations.filter(c=>/^\d+$/.test(String(c.id))).map(c=>[String(c.id),c.title||[c.archangel,c.year].filter(Boolean).join(' ')])).entries()];
  const celebrationName=id=>names.find(x=>x[0]===String(id))?.[1]||'Célébration archivée';
- let types=[],members=[],memberships=[],selected='',search='',celebrationId='',typeId='',cursor='',cursors=[],next=null,busy=false,destroyed=false,epoch=0;
+ let types=[],members=[],selected='',search='',celebrationId='',cursor='',cursors=[],next=null,busy=false,destroyed=false,epoch=0;
  const demoHost=globalThis.location?.hostname==='celebrations-m016-admin-preprod.rondes.workers.dev';
  let demoMembers=[],demoLoaded=false;
  const shell=n('section');shell.className='member-directory-009b';
  const status=n('p','Chargement…');status.setAttribute('role','status');
  const people=n('section');people.className='m019-people';
- const categories=n('section');categories.className='m019-categories';
  shell.append(status,people);root.replaceChildren(shell);
  const call=async command=>{const r=await transport(command);if(!r?.ok)throw Object.assign(Error(r?.error||'Enregistrement impossible. Réessayez.'),{status:r?.status});return r.data??r.result??r};
  const activeTypes=()=>types.filter(t=>!t.disabled).map(t=>[t.id,t.name]);
@@ -28,9 +27,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  }
  async function reload(){
   const attempt=++epoch;
-  const data=await call({method:'GET',action:'snapshot',search,cursor,celebrationId,typeId,limit:50,sort:'name'});
+  const data=await call({method:'GET',action:'snapshot',search,cursor,celebrationId,limit:50,sort:'name'});
   if(destroyed||attempt!==epoch)return;
-  types=data.types;members=data.members;memberships=data.memberships||[];next=data.nextCursor;onCategories(types);
+  types=data.types;members=data.members;next=data.nextCursor;onCategories(types);
   renderPeople();
   if(demoHost&&!demoLoaded){demoLoaded=true;void loadDemoMembers();}
  }
@@ -123,7 +122,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
       result={result:member};
     }
     selected=result.result?.id||'';search='';cursor='';cursors=[];
-    celebrationId=celebration.value;typeId='';
+    celebrationId=celebration.value;
    },'Membre enregistré et inscrit.');
   };
   people.append(form);
@@ -138,7 +137,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     if(busy)return;
     const shouldRefocus=restoreFocus&&doc.activeElement===query;
     const caret=shouldRefocus?query.selectionStart:null;
-    search=query.value.trim();celebrationId=selectedCelebration.value;typeId='';
+    search=query.value.trim();celebrationId=selectedCelebration.value;
     cursor='';cursors=[];
     try{
       await reload();status.textContent='';
@@ -171,10 +170,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   people.append(pageInfo);
   const list=n('div');list.className='m019-member-list';
   if(!members.length){
-    list.append(n('p',search||celebrationId||typeId
+    list.append(n('p',search||celebrationId
       ?'Aucun membre ne correspond à cette recherche.':'Aucun membre inscrit.'));
   }
-  const categoryLabels=new Map(types.map(t=>[t.id,t.name]));
   for(const member of members){
     const row=b('',()=>void showAssignments(member.id).catch(e=>status.textContent=e.message));
     row.className='m019-member-row';row.setAttribute('aria-label','Ouvrir la fiche de '+(member.name||member.emailNormalized));
