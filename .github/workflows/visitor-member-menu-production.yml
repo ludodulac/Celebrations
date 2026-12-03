@@ -6,11 +6,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: celebrations-visitor-member-menu-code-release
+  group: celebrations-visitor-member-menu-verified-release
   cancel-in-progress: false
 jobs:
   publish-code-only:
-    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[VISITOR_MEMBER_MENU_PROD_20261203]')
+    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[VISITOR_MEMBER_MENU_VERIFY_PROD_20261203]')
     runs-on: ubuntu-24.04
     environment: celebrations-staging
     timeout-minutes: 20

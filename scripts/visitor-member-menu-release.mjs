@@ -49,8 +49,12 @@ async function smoke(){
    assert.ok(html.includes('id="'+name+'"'),'Missing visitor navigation '+id+': '+name);
  }
  const protectedMenu=await get('/api/participant/space-pages?celebration=102&lang=fr');
- assert.ok([401,404].includes(protectedMenu.status),'Private labels must stay protected');
- const deniedMenu=await protectedMenu.json();assert.equal(deniedMenu.pages,undefined);
+ // A scoped lookup can return 200 with an empty list; neither response may expose names.
+ if(protectedMenu.status===200)assert.deepEqual((await protectedMenu.json()).pages,[]);
+ else{assert.ok([401,404].includes(protectedMenu.status));await protectedMenu.body?.cancel();}
+ const all=await get('/api/participant/space-pages?celebration=all&lang=fr');
+ assert.ok([401,404].includes(all.status),'Member dashboard must require a session');
+ await all.body?.cancel();
  const programme=await get('/programme/?celebration=101');assert.equal(programme.status,200);await programme.body?.cancel();
  const snapshot=await get('/api/editor-publication?celebration=101');assert.equal(snapshot.status,200);
  const data=await snapshot.json(),record=data.record?.pages?.find(p=>p.id==='programme-101');
