@@ -115,7 +115,7 @@ async function issueManualToken(db,e,purpose){
  await db.batch([
   query(db,'DELETE FROM celebrations_member_email_tokens WHERE participant_email=? AND purpose=?',e,purpose),
   query(db,'INSERT INTO celebrations_member_email_tokens(token_hash,participant_email,person_id,purpose,expires_at) VALUES(?,?,?,?,?)',
-   hash,e,person.person_id,purpose,new Date(Date.now()+24*3600000).toISOString())
+   hash,e,person.person_id,purpose,new Date(Date.now()+(purpose==='activate'?7*24:24)*3600000).toISOString())
  ]);
  return raw;
 }
