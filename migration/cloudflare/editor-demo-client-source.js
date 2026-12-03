@@ -4287,30 +4287,11 @@ function accessControls(kind,p){
    currentSpace.accessPolicy.mode==='PUBLIC'?{mode:'ALL_PRIVATE_TYPES'}:currentSpace.accessPolicy):
   kind==='celebration'?privateCatalogue?.celebrationAccessPolicy:p.accessPolicy;
  let confirmed=clone(original||{mode:'PUBLIC'}),busy=false;
- for(const [value,title]of [['PUBLIC','Public'],['PRIVATE','Privé']]){
+ for(const [value,title]of [['PUBLIC','Public'],['PRIVATE','Réservé aux inscrits']]){
   const option=n('option','',title);option.value=value;select.append(option);
  }
- const categories=n('fieldset');categories.append(n('legend','','Catégories'));
- const all=n('input');all.type='checkbox';
- const allLabel=n('label','','Tous les inscrits à cette célébration');allLabel.prepend(all);categories.append(allLabel);
- const checks=[];
- for(const type of availableCategories.filter(t=>!t.disabled)){
-  const check=n('input');check.type='checkbox';check.value=type.id;
-  const item=n('label','',type.name);item.prepend(check);categories.append(item);checks.push(check);
- }
- const toggle=()=>{categories.hidden=select.value!=='PRIVATE'};
- const restore=()=>{
-  select.value=confirmed.mode==='PUBLIC'?'PUBLIC':'PRIVATE';
-  all.checked=confirmed.mode!=='SELECTED_TYPES';
-  checks.forEach(c=>{c.checked=!!confirmed.typeIds?.includes(c.value)});
-  toggle();
- };
- const policyFromFields=()=>{
-  const typeIds=checks.filter(c=>c.checked).map(c=>c.value);
-  return select.value==='PUBLIC'?{mode:'PUBLIC'}:
-   all.checked?{mode:'ALL_PRIVATE_TYPES'}:
-   typeIds.length?{mode:'SELECTED_TYPES',typeIds}:null;
- };
+ const restore=()=>{select.value=confirmed.mode==='PUBLIC'?'PUBLIC':'PRIVATE'};
+ const policyFromFields=()=>({mode:select.value==='PUBLIC'?'PUBLIC':'ALL_PRIVATE_TYPES'});
  const widens=(before,after)=>
   before.mode!=='PUBLIC'&&(after.mode==='PUBLIC'||
    before.mode==='SELECTED_TYPES'&&(after.mode==='ALL_PRIVATE_TYPES'||
@@ -4318,7 +4299,6 @@ function accessControls(kind,p){
  async function autoSaveAccess(){
   if(busy)return;
   const next=policyFromFields();
-  if(!next){status.textContent='Sélectionnez une catégorie ou « Tous les inscrits ». ';return}
   if(JSON.stringify(next)===JSON.stringify(confirmed))return;
   // Access changes must not trigger a hidden content save or discard local edits.
   if(dirty||db._serverPending||privateBusy){
@@ -4327,7 +4307,7 @@ function accessControls(kind,p){
   if(widens(confirmed,next)&&!await siteConfirm('Cette modification élargit les accès au contenu. Confirmer ?')){
    restore();return;
   }
-  busy=true;for(const input of [select,all,...checks])input.disabled=true;
+  busy=true;select.disabled=true;
   try{
    ensureMemberPanel();
    if(currentSpace){
@@ -4351,16 +4331,11 @@ function accessControls(kind,p){
    restore();
    status.textContent='❌ Changement d’accès refusé : '+(error.message||error);
   }finally{
-   busy=false;for(const input of [select,all,...checks])input.disabled=false;
+   busy=false;select.disabled=false;
   }
  }
- select.onchange=()=>{toggle();void autoSaveAccess()};
- all.onchange=()=>{if(all.checked)checks.forEach(c=>c.checked=false);void autoSaveAccess()};
- checks.forEach(check=>{check.onchange=()=>{
-  if(check.checked)all.checked=false;
-  void autoSaveAccess();
- }});
- restore();label.append(select);box.append(label,categories);
+ select.onchange=()=>void autoSaveAccess();
+ restore();label.append(select);box.append(label);
  return box;
 }
 async function openPrivatePage(controller){
