@@ -74,9 +74,10 @@ function memberTypeIds(context) {
 export function canAccessPolicy(policy, context = {}) {
  if (!validPolicy(policy)) return false; // unknown/invalid policy: fail closed
  if (policy.mode === ACCESS_MODES.PUBLIC) return true;
- if (!signedIn(context.principal)) return false;
+ if (!signedIn(context.principal) || context.celebrationEnrolled !== true) return false;
+ if (policy.mode === ACCESS_MODES.ALL_PRIVATE_TYPES) return true;
+ // Legacy restrictions remain fail-closed until canonical content migration.
  const assigned = memberTypeIds(context);
- if (policy.mode === ACCESS_MODES.ALL_PRIVATE_TYPES) return context.celebrationEnrolled === true;
  return policy.typeIds.some(id => assigned.has(id));
 }
 
