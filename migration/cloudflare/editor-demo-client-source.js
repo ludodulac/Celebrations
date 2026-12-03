@@ -425,23 +425,23 @@ async function chooseSitePage(block){
   if(!scope)return;
   const id=scope.celebration,isGeneral=id==='general';
   const record=isGeneral?null:await memberPanel.readContent(id);
-  const publicPages=isGeneral?(privateEdit?serverBaseShared?.pages||[]:db.pages.filter(p=>p.group==='page')):
-    (record.record.pages||[]).filter(p=>!p.privateManaged);
+  const generalPages=privateEdit?serverBaseShared?.pages||[]:db.pages.filter(p=>p.group==='page');
   const prepared=(!isGeneral&&id===current&&!privateEdit?db.pages.filter(p=>p.group==='celebration'):[]);
-  const allPrivatePages=isGeneral?[]:[
-   ...(record.record.pages||[]).filter(p=>p.privateManaged),
-   ...(record.record.spaces||[]).flatMap(space=>space.pages||[])
-  ];
-  const byHref=new Map();
-  for(const p of [...publicPages,...prepared]){
-   if(allPrivatePages.some(privatePage=>privatePage.id===p.id))continue;
-   const href=celebrationPageLinks.publicHref(p,id);
-   if(href)byHref.set(href,p.name);
-  }
-  for(const p of privateEdit?allPrivatePages:[]){
-   const href=celebrationPageLinks.memberHref(p.id,id);
-   if(href)byHref.set(href,p.name+' (réservée)');
-  }
+  const canonical=isGeneral?generalPages:(record.record.pages||[]);
+  const pages=new Map(prepared.map(p=>[p.id,p]));
+  for(const p of canonical)pages.set(p.id,p);
+  for(const space of record?.record?.spaces||[])
+   for(const p of space.pages||[])pages.set(p.id,{...p,spaceId:space.id});
+  const releases=new Set((record?.pageReleases||[]).map(r=>r.pageId));
+  const options=await Promise.all([...pages.values()].map(async p=>{
+   const mode=p.accessPolicy?.mode,celebrationMode=record?.celebrationAccessPolicy?.mode;
+   const restricted=!!p.spaceId||(mode?mode!=='PUBLIC':p.privateManaged===true)||
+    (!!celebrationMode&&celebrationMode!=='PUBLIC');
+   const href=restricted?await celebrationPageLinks.protectedHref(p.id,id):celebrationPageLinks.publicHref(p,id);
+   const visibility=p.visibility==='hidden'?'Masquée':releases.has(p.id)||p.visibility==='published'?'Publiée':'Brouillon';
+   return [href,p.name+' ('+(restricted?'Réservée, ':'')+visibility+')'];
+  }));
+  const byHref=new Map(options.filter(([href])=>href));
   if(!byHref.size){siteNotice('Aucune page disponible ici.');return;}
   const answer=await siteDialog({title:'Page de destination',confirm:'Utiliser cette page',fields:[
    {name:'href',label:'Page de destination',options:[...byHref],required:true}]});
@@ -2128,7 +2128,7 @@ function block(x,p,items=p.blocks,section=null){
    const pick=b(x.download===true?'📄 Choisir un document dans la médiathèque':'📎 Choisir un fichier',
     ()=>chooseFile(x),'sm');
    pick.dataset.action='choose-asset';row.append(pick);
-   if(IS_STAGE&&adminMembersEnabled)row.append(b('↗ Choisir une page du site',()=>void chooseSitePage(x),'sm'));
+   if(IS_STAGE)row.append(b('↗ Choisir une page du site',()=>void chooseSitePage(x),'sm'));
    if(x.assetId)row.append(n('small','file-chosen','Fichier : '+(fileRecords.get(x.assetId)?.name||'introuvable')));
    box.append(row);
    const downloadOption=n('label','download-button-option');
@@ -2565,12 +2565,7 @@ function showImagePicker(x,cover=false){
 function createContent(kind){return editorBlockModel.createContent(kind,uniqueBlockId(),STARTER_TEXT)}
 function add(kind){const p=page(),x=createContent(kind);selectedBlockId=String(x.id);p.blocks.push(x);mark();render()}
 function toggleInsertionMenu(menu,trigger,title){
- const mobile=window.matchMedia('(max-width:650px), (hover:none), (pointer:coarse)').matches;
- if(!mobile){
-  menu.hidden=!menu.hidden;
-  trigger.setAttribute('aria-expanded',String(!menu.hidden));
-  return;
- }
+ // Use the same viewport-contained dialog wherever the + button is on the page.
  const open=document.querySelector('dialog.editor-insert-dialog[open]');
  if(open)open.close();
  const modal=n('dialog','editor-insert-dialog');
@@ -2644,6 +2639,7 @@ function sectionMenu(p,index){
  wrap.dataset.insertIndex=String(index);
  const toggle=b('＋',event=>{event.stopPropagation();toggleInsertionMenu(menu,toggle,'Ajouter un bloc')},'section-add-blue');
  toggle.title='Ajouter une zone';toggle.setAttribute('aria-label','Ajouter une zone');
+ toggle.setAttribute('aria-expanded','false');
  menu.hidden=true;
  menu.append(b('Bloc seul',()=>addSection(p,index,'single'),'sm'),
              b('Deux colonnes',()=>addSection(p,index,'columns'),'sm'),

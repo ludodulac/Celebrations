@@ -35,6 +35,8 @@ jobs:
       - run: node scripts/test-visitor-celebration-member-menu-browser.mjs
       - run: node scripts/test-home-cover-controls-browser.mjs
       - run: node scripts/test-m032-media-browser.mjs
+      - run: node --test tests/test_editor_m11_mobile_insert_footer_delete.mjs
+      - run: node scripts/test-editor-insertion-dialog-browser.mjs
       - run: node scripts/test-celebration-rail-browser.mjs
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py

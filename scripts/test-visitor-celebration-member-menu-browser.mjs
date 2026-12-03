@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {createCelebrationPageLinks} from '../migration/cloudflare/app/domain/celebration-page-links.mjs';
 import {handleTrialSite} from '../migration/cloudflare/editor-trial-site-page.mjs';
 
 const host='https://www.ronde-des-archanges-universelle.eu';
@@ -29,6 +30,11 @@ const env={MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:'ronde-
 const response=await handleTrialSite(new Request(url),env);
 assert.equal(response.status,200,await response.clone().text().then(text=>text.slice(0,100)));
 const html=await response.text();
+const protectedUrl=host+await createCelebrationPageLinks().protectedHref(special.id,special.celebrationId);
+const protectedResponse=await handleTrialSite(new Request(protectedUrl),env);
+assert.equal(protectedResponse.status,200);
+const protectedHtml=await protectedResponse.text();
+
 assert.match(html,/data-member-site="1"/);
 const snapshot={ok:true,revision:1,record:{pages:[home,wed,draft,oldHidden]},shared:{pages:[]},plans:[],
  celebrationVisible:true,celebrationVisibility:{'102':'published'},media:[]};
@@ -44,6 +50,7 @@ try{
    const request=route.request(),u=new URL(request.url());
    if(u.origin!==host)return route.abort();
    if(u.pathname==='/__editor/voir-le-site')return route.fulfill({contentType:'text/html',body:html});
+   if(u.pathname==='/'&&u.searchParams.get('target'))return route.fulfill({contentType:'text/html',body:protectedHtml});
    if(u.pathname==='/api/editor-publication')return route.fulfill({json:snapshot});
    if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:true}});
    if(u.pathname==='/api/member-account'){
@@ -75,6 +82,17 @@ try{
    if(!await menu.isVisible()){await menuToggle.focus();await menuToggle.press('Enter');}
    await menu.waitFor();
   };
+  if(access!=='anonymous'){
+   await page.goto(protectedUrl);
+   if(access==='enrolled'){
+    await page.getByText('CONTENU RÉSERVÉ Page réservée ajoutée',{exact:true}).waitFor();
+    assert.deepEqual(requested,[special.id]);
+   }else{
+    await page.getByText('Accès refusé ou révoqué',{exact:true}).waitFor();
+    assert.deepEqual(requested,[],'A protected link cannot request a page outside the authorized list');
+   }
+   requested.length=0;
+  }
   await page.goto(url);
   assert.equal(await page.locator('.site-menu-bar > #member-connection').count(),0);
   assert.equal(await menu.locator('#member-connection').count(),1);

@@ -85,13 +85,15 @@ test('M11: on a phone all + menus open one native centred dialog, not the bottom
  assert.ok(!h.body.children.includes(modal));
 });
 
-test('M11: desktop retains existing in-place insertion menu, without a modal',()=>{
+test('M11: desktop also opens the centred dialog and restores the hidden menu on close',()=>{
  const h=menuHarness(false);
  h.ctx.toggle(h.menu,h.trigger,'Ajouter un bloc');
- assert.equal(h.menu.hidden,false);
+ const modal=h.body.children.find(el=>el.tag==='dialog');
+ assert.ok(modal?.shownModal);
+ assert.equal(h.menu.parentNode.className,'editor-insert-dialog-options');
  assert.equal(h.trigger.attrs['aria-expanded'],'true');
- assert.equal(h.body.children.filter(el=>el.tag==='dialog').length,0);
- h.ctx.toggle(h.menu,h.trigger,'Ajouter un bloc');
+ modal.close();
+ assert.equal(h.menu.parentNode,h.parent);
  assert.equal(h.menu.hidden,true);
  assert.equal(h.trigger.attrs['aria-expanded'],'false');
 });

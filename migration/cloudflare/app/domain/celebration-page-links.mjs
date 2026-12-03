@@ -35,5 +35,33 @@ export function createCelebrationPageLinks(){
   const id=query.get('destination'),celebrationId=query.get('forCelebration');
   return id&&celebrationId&&canonicalPrivateId(id,celebrationId)?{id,celebrationId}:null;
  }
- return {publicHref,memberHref,memberDestination,canonicalPrivateId};
+ // A shareable pointer hides raw page IDs. It grants no access: the visitor
+ // resolves it only against the pages the server already authorized.
+ const digestExpression=/^[0-9a-f]{64}$/;
+ async function targetDigest(pageId,celebrationId){
+  const source=new TextEncoder().encode('celebration-page:v1:'+celebrationId+':'+pageId);
+  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',source));
+  return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ }
+ async function protectedHref(pageId,celebrationId){
+  if(!canonicalPrivateId(pageId,celebrationId))return '';
+  return '/?'+new URLSearchParams({page:'member-area',target:await targetDigest(pageId,celebrationId),forCelebration:String(celebrationId)});
+ }
+ function protectedDestination(value){
+  if(typeof value!=='string'||!value.startsWith('/?')||value.length>240)return null;
+  const query=new URLSearchParams(value.slice(2)),target=query.get('target'),celebrationId=query.get('forCelebration');
+  if(query.get('page')!=='member-area'||!digestExpression.test(target??'')||!validCelebration(celebrationId)||
+   [...query.keys()].some(k=>!['page','target','forCelebration','lang'].includes(k)||query.getAll(k).length!==1))return null;
+  return {target,celebrationId};
+ }
+ async function resolveAuthorizedTarget(destination,pages){
+  if(!destination)return null;
+  const {id,target,celebrationId}=destination;
+  const candidates=pages.filter(p=>p.celebrationId===celebrationId&&canonicalPrivateId(p.id,celebrationId));
+  if(id)return candidates.find(p=>p.id===id)||null;
+  if(!digestExpression.test(target??''))return null;
+  const hashes=await Promise.all(candidates.map(p=>targetDigest(p.id,celebrationId)));
+  return candidates[hashes.indexOf(target)]||null;
+ }
+ return {publicHref,memberHref,memberDestination,protectedHref,protectedDestination,resolveAuthorizedTarget,canonicalPrivateId};
 }

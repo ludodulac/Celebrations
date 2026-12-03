@@ -71,6 +71,16 @@ test('Canonical site links permit public stages and authorized standard member p
  assert.equal(links.memberDestination('//other.example'+href),null);
  assert.equal(allowedPublicLink(href),false);
  assert.equal(allowedPublicLink('https://ronde-des-archanges-universelle.eu'+href),false);
+ const opaque=await links.protectedHref('programme-41','41');
+ assert.ok(allowedPublicLink(opaque));
+ assert.ok(!opaque.includes('programme-41'),'The published URL does not expose the canonical page ID');
+ const target=links.protectedDestination(opaque);
+ assert.ok(target);
+ assert.equal(links.protectedDestination(opaque+'&forCelebration=42'),null);
+ assert.equal(await links.resolveAuthorizedTarget(target,[]),null);
+ assert.equal(await links.resolveAuthorizedTarget(target,[{id:'programme-41',celebrationId:'42'}]),null);
+ assert.equal((await links.resolveAuthorizedTarget(target,[{id:'programme-41',celebrationId:'41'}]))?.id,'programme-41');
+
  const p={id:'programme-41',name:'Programme',celebrationId:'41',languageId:'fr'};
  assert.equal(projectAuthorizedMemberPages({pages:[p]},'fr').length,1);
  assert.equal(projectAuthorizedMemberPages({pages:[{...p,celebrationId:'42'}]},'fr').length,0);
@@ -97,4 +107,30 @@ test('Celebration stage navigation combines published and authorized entries wit
   ['Accueil de la célébration',false],['Préparation',true],['Mercredi',false],['Page ajoutée',true]
  ]);
  assert.deepEqual(celebrationStageNavigation(publicPages,[],id).map(p=>p.name),['Accueil de la célébration','Mercredi']);
+});
+
+test('Editor link chooser lists public, hidden, draft and enrolled-only destinations without publishing them',async()=>{
+ const {DEMO_CLIENT}=await import('../migration/cloudflare/editor-demo-client.mjs');
+ const {createCelebrationPageLinks}=await import('../migration/cloudflare/app/domain/celebration-page-links.mjs');
+ const links=createCelebrationPageLinks();
+ const page=(name,id,visibility,accessPolicy)=>({name,id:id+'-102',group:'celebration',visibility,accessPolicy});
+ const home=page('Accueil','accueil-celebration','published');
+ const hidden=page('Mercredi','mercredi','hidden');
+ const draft=page('Jeudi','jeudi','draft');
+ const secret=page('Vendredi','vendredi','draft',{mode:'ALL_PRIVATE_TYPES'});
+ const canonical={record:{pages:[home,hidden,draft,secret],spaces:[]},pageReleases:[{pageId:secret.id}]};
+ const responses=[],chosen=await links.protectedHref(secret.id,'102');
+ const env={ensureMemberPanel(){},SERVER_ID:'102',celebrationEntries:()=>[{id:'102'}],
+  celebrationLabel:()=> 'Gabriel',db:{pages:[home]},serverBaseShared:null,privateEdit:null,
+  memberPanel:{readContent:async id=>{assert.equal(id,'102');return canonical}},celebrationPageLinks:links,
+  siteDialog:async opts=>{responses.push(opts);return responses.length===1?{celebration:'102'}:{href:chosen}},
+  mark(){},render(){},siteNotice:message=>assert.fail(message)};
+ const start=DEMO_CLIENT.indexOf('async function chooseSitePage(block)');
+ const end=DEMO_CLIENT.indexOf('function buttonHref',start);
+ const choose=new Function(...Object.keys(env),DEMO_CLIENT.slice(start,end)+';return chooseSitePage;')(...Object.values(env));
+ const button={kind:'button',text:'En savoir plus'};
+ await choose(button);
+ assert.deepEqual(responses[1].fields[0].options.map(x=>x[1]),
+  ['Accueil (Publiée)','Mercredi (Masquée)','Jeudi (Brouillon)','Vendredi (Réservée, Publiée)']);
+ assert.deepEqual(button,{kind:'button',text:'En savoir plus',href:chosen,displayAsButton:true});
 });
