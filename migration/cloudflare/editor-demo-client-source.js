@@ -3039,10 +3039,8 @@ function m035EntrySettings(homePage){
  ]){
   const group=n('div','m048-image-field');
   group.append(n('strong','',title),n('small','hint','Proportion conseillée : '+ratio));
-  // Match the actual published viewport: 1440×900 desktop or 390×844
-  // phone, minus the corresponding 76px/62px site header. The public hero
-  // uses object-fit:cover and object-position:center top, not a 16:9/9:16
-  // thumbnail. This preview deliberately uses the same crop.
+  // The desktop preview keeps the whole image. The phone preview shows
+  // the existing crop below the 62px site header.
   const desktop=key==='desktopImage';
   const frame=n('div','m049-home-viewport '+(desktop?'is-desktop':'is-mobile'));
   frame.setAttribute('role','img');
@@ -3062,7 +3060,7 @@ function m035EntrySettings(homePage){
   imageUpdates.push(updateImage);updateImage();
   frame.append(thumb);
   group.append(frame,n('small','hint',desktop?
-   'Simulation ordinateur : écran 1440 × 900, en-tête 76 px. Image recadrée comme sur le site.':
+   'Sur ordinateur, l’image est affichée en entier. Si elle dépasse l’écran, on peut faire défiler la page.':
    'Simulation téléphone : écran 390 × 844, en-tête 62 px. Image recadrée comme sur le site.'));
   const actions=n('div','file-actions');
   const choose=b(desktop?'Choisir l’image ordinateur':'Choisir l’image téléphone',()=>{

@@ -45,7 +45,10 @@ try{
    if(url.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:false}});
    if(url.pathname==='/api/admin/editor-session')return route.fulfill({status:401,json:{ok:false}});
    if(url.pathname==='/api/editor-media')return route.fulfill({json:{ok:true,items:[]}});
-   if(url.pathname.startsWith('/media/'))return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="100%" height="100%" fill="green"/></svg>'});
+   if(url.pathname.startsWith('/media/')){
+    const tall=url.pathname===covers.desktopImage;
+    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="'+(tall?160:90)+'"><rect width="100%" height="100%" fill="green"/></svg>'});
+   }
    return route.fulfill({status:404,body:'test'});
   });
   await page.goto(origin+'/admin?celebration=101');
@@ -62,6 +65,21 @@ try{
   const cover=page.locator('.m033-splash-image');await cover.waitFor();
   const actual=width<500?covers.mobileImage:covers.desktopImage;
   await page.waitForFunction(path=>document.querySelector('.m033-splash-image')?.currentSrc.endsWith(path),actual);
+  const geometry=await cover.evaluate(img=>{
+   const rect=img.getBoundingClientRect();
+   return {width:rect.width,height:rect.height,bottom:rect.bottom,fit:getComputedStyle(img).objectFit,viewport:innerHeight};
+  });
+  if(width>700){
+   assert.equal(geometry.fit,'contain');
+   assert.ok(Math.abs(geometry.width-geometry.height)<2,'Desktop keeps the image’s square aspect ratio');
+   assert.ok(geometry.bottom>geometry.viewport+100,'The bottom lies below the first screen');
+   await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
+   assert.ok(await page.evaluate(()=>window.scrollY>100),'The visitor can scroll down');
+   assert.ok(await cover.evaluate(img=>img.getBoundingClientRect().bottom<=innerHeight+1),'The bottom of the image is reachable');
+  }else{
+   assert.equal(geometry.fit,'cover');
+   assert.ok(Math.abs(geometry.height-(geometry.viewport-62))<2,'Phone retains its existing full-screen crop');
+  }
   assert.equal(await page.locator('#stage-main img[alt="Ancienne couverture"]').count(),0);
   assert.equal(await page.locator('#stage-main img[alt="Illustration éditoriale"]').count(),1);
   assert.deepEqual(mutations,[]);
