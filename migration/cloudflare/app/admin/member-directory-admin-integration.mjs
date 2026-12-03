@@ -102,7 +102,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   const given=input(),family=input(),email=input('email');
   given.required=family.required=email.required=true;
   const category=select([['','Choisir une catégorie'],...activeTypes()]);category.required=true;
-  const celebration=select([['','Choisir une célébration'],...names]);celebration.required=true;
+  const celebration=select([['','Choisir une célébration'],...names]);celebration.required=false;
   const save=b('Enregistrer');save.type='submit';
   form.append(label('Prénom',given),label('Nom',family),label('E-mail',email),
     label('Catégorie',category),label('Célébration',celebration),save);
@@ -119,7 +119,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
       if(!member)throw error;
       const detail=await call({method:'GET',action:'person_detail',personId:member.id});
       if(detail.person.givenName!==command.givenName||detail.person.familyName!==command.familyName||
-        !detail.celebrations.some(c=>String(c.celebrationId)===command.celebrationId)||
+        (command.celebrationId&&!detail.celebrations.some(c=>String(c.celebrationId)===command.celebrationId))||
         !command.typeIds.every(id=>detail.types.some(t=>t.typeId===id)))throw error;
       result={result:member};
     }
@@ -237,10 +237,11 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
      if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email)throw Error('Lien indisponible');
      link=doc.location.origin+'/?page=member-area#'+(reset?'reset':'activate')+'='+result.activationToken+'&email='+encodeURIComponent(result.email);
     },'Invitation préparée.');
+    if(!link){await adminDialog(doc,{title:'Activation du membre',message:status.textContent,confirm:'Fermer',cancel:'Retour'});return;}
     await showAssignments(id);
     if(link){
      const current=people.querySelector('.m019-assignments');
-     if(current){const field=input();field.value=link;field.readOnly=true;current.append(label('Lien personnel valable 24 heures — à transmettre uniquement à cette personne',field),b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);status.textContent='Lien copié.'}catch{field.select();status.textContent='Sélectionnez et copiez le lien.'}}));}
+     if(current){const field=input();field.value=link;field.readOnly=true;field.maxLength=2048;current.prepend(label('Lien personnel valable 24 heures — à transmettre uniquement à cette personne',field),b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);status.textContent='Lien copié.'}catch{field.select();status.textContent='Sélectionnez et copiez le lien.'}}));}
     }
    });
    card.append(invite);
@@ -259,7 +260,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   form.onsubmit=e=>{e.preventDefault();void run(()=>call({method:'POST',action:'set_person_types',personId:id,expectedRevision:data.person.revision,typeIds:checks.filter(([,c])=>c.checked).map(([t])=>t.id)}),'Catégories enregistrées.').then(()=>showAssignments(id))};card.append(form);
   for(const link of data.celebrations){const row=n('p',celebrationName(link.celebrationId));row.append(b('Retirer l’inscription',async()=>{
    if(!await adminDialog(doc,{title:'Retirer l’inscription',message:'Ce membre perdra l’accès à '+celebrationName(link.celebrationId)+'.',confirm:'Retirer'}))return;
-   await run(()=>call({method:'POST',action:'remove_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:link.celebrationId}),'Inscription retirée. L’accès est révoqué.');await showAssignments(id);
+   await run(()=>call({method:'POST',action:'remove_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:link.celebrationId}),'Inscription retirée. Le compte reste actif.');await showAssignments(id);
   }));card.append(row)}
   const available=names.filter(([cid])=>!data.celebrations.some(l=>String(l.celebrationId)===cid));
   if(available.length){const addForm=n('form'),target=select(available),add=b('Ajouter une inscription');add.type='submit';addForm.append(label('Célébration',target),add);addForm.onsubmit=e=>{e.preventDefault();void run(()=>call({method:'POST',action:'add_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:target.value}),'Inscription ajoutée.').then(()=>showAssignments(id))};card.append(addForm)}
