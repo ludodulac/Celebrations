@@ -14,7 +14,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  const celebrationName=id=>names.find(x=>x[0]===String(id))?.[1]||'Célébration archivée';
  let types=[],members=[],memberships=[],selected='',search='',celebrationId='',typeId='',cursor='',cursors=[],next=null,busy=false,destroyed=false,epoch=0;
  const demoHost=globalThis.location?.hostname==='celebrations-m016-admin-preprod.rondes.workers.dev';
- let demoMembers=[],demoLoaded=false,detailEpoch=0;
+ let demoMembers=[],demoLoaded=false,detailEpoch=0,loadingMore=false;
  const workspace=n('div'),directory=n('div'),detailPane=n('section');workspace.className='member-workspace';directory.className='member-list-pane';detailPane.className='member-detail-pane';
  const shell=n('section');shell.className='member-directory-009b';
  const status=n('p','Chargement…');status.setAttribute('role','status');
@@ -29,7 +29,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  }
  async function reload(){
   const attempt=++epoch;
-  const data=await call({method:'GET',action:'snapshot',search,cursor,celebrationId,typeId,limit:50,sort:'name'});
+  const data=await call({method:'GET',action:'snapshot',search,cursor:'',celebrationId,typeId,limit:50,sort:'name'});
   if(destroyed||attempt!==epoch)return;
   types=data.types;members=data.members;memberships=data.memberships||[];next=data.nextCursor;onCategories(types);
   renderPeople();renderCategories();
@@ -172,7 +172,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     label('Catégorie',selectedCategory),reset);
   people.append(filter);
 
-  const pageInfo=n('p','Page '+(cursors.length+1)+' · '+members.length+
+  const pageInfo=n('p',members.length+
     (members.length>1?' membres affichés':' membre affiché'));
   pageInfo.className='m019-page-info';pageInfo.setAttribute('aria-live','polite');
   directory.append(pageInfo);
@@ -194,15 +194,22 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     list.append(row);
   }
   directory.append(list);
-  if(cursors.length||next){
-    const pager=n('div');pager.className='m019-pager';
-    const back=b('Précédent',()=>{
-      cursor=cursors.pop()||'';void reload().catch(e=>status.textContent=e.message);
-    });back.disabled=!cursors.length;
-    const forward=b('Suivant',()=>{
-      cursors.push(cursor);cursor=next;void reload().catch(e=>status.textContent=e.message);
-    });forward.disabled=!next;
-    pager.append(back,forward);directory.append(pager);
+  const loadMore=async()=>{
+   if(!next||loadingMore||busy||destroyed)return;
+   loadingMore=true;const attempt=epoch,requestedCursor=next;
+   try{
+    const data=await call({method:'GET',action:'snapshot',search,cursor:requestedCursor,celebrationId,typeId,limit:50,sort:'name'});
+    if(destroyed||attempt!==epoch)return;
+    const known=new Set(members.map(p=>p.id));
+    members=members.concat(data.members.filter(p=>!known.has(p.id)));
+    memberships=memberships.concat(data.memberships||[]);
+    next=data.nextCursor===requestedCursor?null:data.nextCursor;
+    renderPeople();
+   }catch(e){status.textContent=e.message;}finally{loadingMore=false;}
+  };
+  if(next){
+   const more=b('Charger plus de membres',()=>void loadMore());more.className='m019-load-more';list.append(more);
+   list.addEventListener('scroll',()=>{if(list.scrollHeight-list.scrollTop-list.clientHeight<80)void loadMore();},{passive:true});
   }
   workspace.replaceChildren(directory,detailPane);people.append(workspace);list.scrollTop=scroll;
  }
