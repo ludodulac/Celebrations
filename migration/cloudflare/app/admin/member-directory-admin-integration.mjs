@@ -264,8 +264,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
       const copyValue=async(value,button,fallback)=>{try{await doc.defaultView.navigator.clipboard.writeText(value);button.textContent='Copié'}catch{fallback.focus();fallback.select()}};
       const copy=b('Copier uniquement le lien',()=>copyValue(link,copy,field));
       const copyMessage=b('Copier le message complet',()=>copyValue(message,copyMessage,preview));
-      const mail=b('Envoyer par e-mail',()=>{doc.defaultView.location.href='mailto:'+encodeURIComponent(data.person.emailNormalized)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(message)});
-      dialog.append(n('h2',subject),label('Lien personnel — valable '+duration,field),label('Message',preview),copy,copyMessage,mail,b('Fermer',()=>dialog.close()));
+      const gmail=b('Ouvrir dans Gmail',()=>{const url='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(data.person.emailNormalized)+'&su='+encodeURIComponent(subject)+'&body='+encodeURIComponent(message);doc.defaultView.open(url,'_blank','noopener,noreferrer')});
+      const mail=b('Autre messagerie',()=>{doc.defaultView.location.href='mailto:'+encodeURIComponent(data.person.emailNormalized)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(message)});
+      dialog.append(n('h2',subject),label('Lien personnel — valable '+duration,field),label('Message',preview),copy,copyMessage,gmail,mail,b('Fermer',()=>dialog.close()));
       dialog.addEventListener('close',()=>dialog.remove(),{once:true});doc.body.append(dialog);dialog.showModal();
      }
     }
