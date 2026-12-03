@@ -289,12 +289,17 @@ function chooseFile(x){
  dialog.append(hint);
  const categories=choosingAudio?[['audios','Audios']]:
   choosingVideo?[['videos','Vidéos']]:
-  x.download===true?[['pdf','PDF'],['autres','Autres documents'],['all','Tous les fichiers']]:
+  x.download===true?[['pdf','PDF'],['images','Images'],['audios','Audios'],['autres','Autres documents'],['all','Tous les fichiers']]:
   [['all','Tous'],...FILE_CATEGORIES];
  let filter=choosingAudio?'audios':choosingVideo?'videos':x.download===true?'pdf':'all';
- const inventory=()=>mediaCatalogue.pickerItems(
-  [...(globalFiles||[]),...publicFiles()],globalMedia
- );
+ const inventory=()=>{
+  const items=mediaCatalogue.pickerItems([...(globalFiles||[]),...publicFiles()],globalMedia);
+  if(x.kind!=='button')return items;
+  const images=mediaCatalogue.imageItems({historical:[...(globalFiles||[]),...publicFiles()],pages:[...(db.pages||[]),...(window.__PREPARATION_SEED__?.pages||[])],globalMedia,hiddenMediaUrls,fileRecords:[...fileRecords.values()],assetUrls});
+  const merged=new Map(items.filter(f=>f.category!=='images').map(f=>[f.src,f]));
+  for(const image of [...images.entries,...images.local])if(image.src)merged.set(image.src,{...image,category:'images'});
+  return [...merged.values()].sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+ };
  const select=file=>{
   if(typeof x?.onSelect==='function'){
    if(file.category!=='images'){siteNotice('Choisissez une image.');return}
@@ -306,6 +311,7 @@ function chooseFile(x){
    x.src=src;delete x.remoteKey;
    if(!x.text||x.text==='MP3 à choisir')x.text=String(file.name||'Enregistrement audio').slice(0,180);
   }else if(!editorMediaCommands.chooseFile(x,file,choosingVideo))return;
+  if(x.kind==='button'&&file.assetId){x.assetId=file.assetId;delete x.href;}
   mark();dialog.close();render();
  };
  const draw=()=>{
@@ -1979,13 +1985,14 @@ async function editBlockAudience(block){
  const types=(await memberPanel.categories()).filter(t=>!t.disabled);
  const dialog=n('dialog'),form=n('form');form.method='dialog';
  form.append(n('h3','','Visibilité du bloc'));
- const select=n('select');for(const [value,label] of [['PUBLIC','Visible par tout le monde'],['SELECTED_TYPES','Participants des catégories sélectionnées']]){const option=n('option','',label);option.value=value;select.append(option)}
- select.value=block.accessPolicy?.mode==='SELECTED_TYPES'?'SELECTED_TYPES':'PUBLIC';
- const checks=n('fieldset'),inputs=[];for(const type of types){const check=n('input');check.type='checkbox';check.checked=block.accessPolicy?.typeIds?.includes(type.id)===true;const label=n('label','',type.name);label.prepend(check);checks.append(label);inputs.push([type.id,check])}
- const toggle=()=>{checks.hidden=select.value==='PUBLIC'};select.onchange=toggle;toggle();
+ const checks=n('fieldset'),inputs=[];checks.append(n('legend','','Catégories autorisées'));
+ const selected=new Set(block.accessPolicy?.mode==='SELECTED_TYPES'?block.accessPolicy.typeIds||[]:[]);
+ for(const type of types){const check=n('input');check.type='checkbox';check.checked=selected.has(type.id);const label=n('label','',type.name);label.style.display='flex';label.style.alignItems='center';label.style.gap='8px';label.prepend(check);checks.append(label);inputs.push([type.id,check,type.name]);selected.delete(type.id)}
+ for(const id of selected){const check=n('input');check.type='checkbox';check.checked=true;const label=n('label','','Catégorie indisponible ('+id+')');label.prepend(check);checks.append(label);inputs.push([id,check,'Catégorie indisponible'])}
+ const summary=n('p');summary.setAttribute('aria-live','polite');const refresh=()=>{const names=inputs.filter(([,c])=>c.checked).map(([,c,name])=>name);summary.textContent=names.length?'Réservé aux inscrits : '+names.join(' ou '):'Visible par tout le monde'};for(const [,check] of inputs)check.onchange=refresh;refresh();
  const save=n('button','','Enregistrer'),cancel=n('button','','Annuler');save.type='submit';cancel.type='button';cancel.onclick=()=>dialog.close();
- form.append(select,checks,save,cancel);dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
- form.onsubmit=event=>{event.preventDefault();const ids=inputs.filter(([,c])=>c.checked).map(([id])=>id);if(select.value==='SELECTED_TYPES'&&!ids.length){select.setCustomValidity('Sélectionnez au moins une catégorie');select.reportValidity();select.setCustomValidity('');return}block.accessPolicy=select.value==='PUBLIC'?{mode:'PUBLIC'}:{mode:'SELECTED_TYPES',typeIds:ids};dialog.close();mark();render()};dialog.showModal();
+ form.append(checks,summary,save,cancel);dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+ form.onsubmit=event=>{event.preventDefault();const ids=inputs.filter(([,c])=>c.checked).map(([id])=>id);block.accessPolicy=ids.length?{mode:'SELECTED_TYPES',typeIds:ids}:{mode:'PUBLIC'};dialog.close();mark();render()};dialog.showModal();
 }
 function block(x,p,items=p.blocks,section=null){
  const box=n('div','block');box.style.textAlign=ALIGNMENTS.includes(x.align)?x.align:'left';box.dataset.id=x.id;box.dataset.kind=x.kind;
@@ -2104,7 +2111,7 @@ function block(x,p,items=p.blocks,section=null){
     mark();render();
    };
    row.append(inp);
-   const pick=b(x.download===true?'📄 Choisir un document dans la médiathèque':'📎 Choisir un fichier',
+   const pick=b(x.download===true?'📎 Choisir un fichier dans la médiathèque':'📎 Choisir un fichier',
     ()=>chooseFile(x),'sm');
    pick.dataset.action='choose-asset';row.append(pick);
    if(x.assetId)row.append(n('small','file-chosen','Fichier : '+(fileRecords.get(x.assetId)?.name||'introuvable')));
@@ -2118,10 +2125,10 @@ function block(x,p,items=p.blocks,section=null){
     else if(!x.text||/^(Mon bouton|Ouvrir le document|Ouvrir :)/i.test(x.text))x.text='Télécharger le document';
     x.displayAsButton=true;mark();render();
    };
-   downloadOption.append(checkbox,n('span','','Bouton de téléchargement (PDF et documents)'));
+   downloadOption.append(checkbox,n('span','','Bouton de téléchargement (PDF, images, audios et documents)'));
    box.append(downloadOption);
    if(x.download===true)box.append(n('small','hint',
-    'Choisissez un PDF dans la médiathèque ou collez son adresse. Les fichiers du site seront téléchargés ; les liens extérieurs dépendent de leur hébergeur.'));
+    'Choisissez un PDF, une image, un audio ou un document dans la médiathèque, ou collez son adresse. Les fichiers du site seront téléchargés ; les liens extérieurs dépendent de leur hébergeur.'));
    const actions=n('div','block-edit-actions');
    if(videoInfo(x.href)||/\.(?:mp4|webm|ogg)(?:[?#]|$)/i.test(String(x.href||''))){
     actions.append(b('Afficher comme vidéo avec titre',()=>{
