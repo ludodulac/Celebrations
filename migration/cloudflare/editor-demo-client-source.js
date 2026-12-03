@@ -1,4 +1,4 @@
-const modalStyle=document.createElement('style');modalStyle.nonce=document.querySelector('script[nonce]')?.nonce||'';modalStyle.textContent=M012B.css;document.head.append(modalStyle);
+const modalStyle=document.createElement('style');modalStyle.nonce=document.querySelector('script[nonce]')?.nonce||'';modalStyle.textContent=M012B.css+"\n/* Shared viewport layout for editor dialogs, including body-mounted dialogs. */\n@media (min-width:651px) and (hover:hover) and (pointer:fine){\n dialog[open]{position:fixed!important;inset:0!important;margin:auto!important;box-sizing:border-box;max-width:calc(100vw - 32px)!important;max-height:calc(100dvh - 24px)!important;overscroll-behavior:contain}\n dialog.editor-insert-dialog[open]{width:min(680px,calc(100vw - 32px))!important;height:fit-content!important;display:flex!important;flex-direction:column;overflow:hidden!important}\n .editor-insert-dialog-header{flex:none}.editor-insert-dialog-options{min-height:0;overflow:auto;overscroll-behavior:contain}\n dialog.editor-audience-dialog[open]{width:min(560px,calc(100vw - 32px));overflow:hidden;padding:16px;border-radius:12px}\n .editor-audience-dialog form{display:flex;flex-direction:column;gap:12px;max-height:calc(100dvh - 64px);min-height:0}\n .editor-audience-dialog h3,.editor-audience-dialog p{margin:0;flex:none}.editor-audience-dialog fieldset{min-height:0;overflow:auto;overscroll-behavior:contain}\n .editor-audience-actions{display:flex;justify-content:flex-end;gap:8px;flex:none}\n .file-picker-dialog .file-picker-results{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}\n .file-picker-dialog .file-picker-tabs,.file-picker-dialog .file-picker-search,.file-picker-dialog .file-picker-hint{flex:none}\n dialog.admin-dialog[open]{overflow:auto}.admin-dialog-actions{position:sticky;bottom:0;background:#fff;padding:8px 0;z-index:2}\n}\n";document.head.append(modalStyle);
 const siteDialog=options=>M012B.dialog(document,options);
 const siteConfirm=message=>siteDialog({message}).then(Boolean);
 const sitePrompt=(message,value='')=>siteDialog({title:message,fields:[{name:'value',label:'',value,required:true}]}).then(r=>r?.value??null);
@@ -1983,7 +1983,7 @@ function visibilityEyeIcon(willHide){
 async function editBlockAudience(block){
  if(!adminMembersEnabled||!memberPanel)return;
  const types=(await memberPanel.categories()).filter(t=>!t.disabled);
- const dialog=n('dialog'),form=n('form');form.method='dialog';
+ const dialog=n('dialog','editor-audience-dialog'),form=n('form');form.method='dialog';dialog.setAttribute('aria-label','Visibilité du bloc');
  form.append(n('h3','','Visibilité du bloc'));
  const checks=n('fieldset'),inputs=[];checks.append(n('legend','','Catégories autorisées'));
  const selected=new Set(block.accessPolicy?.mode==='SELECTED_TYPES'?block.accessPolicy.typeIds||[]:[]);
@@ -1991,7 +1991,7 @@ async function editBlockAudience(block){
  for(const id of selected){const check=n('input');check.type='checkbox';check.checked=true;const label=n('label','','Catégorie indisponible ('+id+')');label.prepend(check);checks.append(label);inputs.push([id,check,'Catégorie indisponible'])}
  const summary=n('p');summary.setAttribute('aria-live','polite');const refresh=()=>{const names=inputs.filter(([,c])=>c.checked).map(([,c,name])=>name);summary.textContent=names.length?'Réservé aux inscrits : '+names.join(' ou '):'Visible par tout le monde'};for(const [,check] of inputs)check.onchange=refresh;refresh();
  const save=n('button','','Enregistrer'),cancel=n('button','','Annuler');save.type='submit';cancel.type='button';cancel.onclick=()=>dialog.close();
- form.append(checks,summary,save,cancel);dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+ const actions=n('div','editor-audience-actions');actions.append(cancel,save);form.append(checks,summary,actions);dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();
  form.onsubmit=event=>{event.preventDefault();const ids=inputs.filter(([,c])=>c.checked).map(([id])=>id);block.accessPolicy=ids.length?{mode:'SELECTED_TYPES',typeIds:ids}:{mode:'PUBLIC'};dialog.close();mark();render()};dialog.showModal();
 }
 function block(x,p,items=p.blocks,section=null){
