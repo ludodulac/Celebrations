@@ -8,9 +8,11 @@ import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslat
   from '../domain/editor-localization.mjs';
 import {canAccessBlock} from '../domain/member-access.mjs';
 import {allowedPublicLink,inheritBlockPolicies} from '../domain/editor-public-projection-security.mjs';
+import {createCelebrationPageLinks} from '../domain/celebration-page-links.mjs';
 import {isPrivateMediaReference}
   from '../security/public-media-boundary.mjs';
 
+const {memberDestination,memberHref}=createCelebrationPageLinks();
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const validId=x=>typeof x==='string'&&x.length>0&&x.length<=254&&x.trim()===x;
 const language=x=>typeof x==='string'&&/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(x);
@@ -37,7 +39,7 @@ const privateBucketSafe=env=>!!env?.PRIVATE_MEMBER_BUCKET&&
 // Media references are canonical opaque IDs; bytes use handlePrivateMedia.
 const fields=['id','kind','text','rich','bold','italic','color','size','align',
   'widthPct','layout','presentation','thickness','displayAsButton','atTime'];
-async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={}) {
+async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={},allowMemberTarget=async()=>false) {
   if(!obj(block)||depth>12||typeof block.kind!=='string'||block.kind.length>40||
       block.hideOnSite===true||!canAccessBlock(block,context))return null;
   const copy={};
@@ -50,7 +52,7 @@ async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={}) {
     copy.columns=[];
     for(const column of block.columns){
       if(!Array.isArray(column)||column.length>300)return null;
-      const children=await Promise.all(column.map(x=>safeBlock(x,pageId,loaders,blockedIds,depth+1,context)));
+      const children=await Promise.all(column.map(x=>safeBlock(x,pageId,loaders,blockedIds,depth+1,context,allowMemberTarget)));
       copy.columns.push(children.filter(Boolean));
     }
   }else{
@@ -63,6 +65,12 @@ async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={}) {
       // Empty default href/src/cover are absence of a link, not a reason
       // to drop legitimate text blocks. Nonempty references remain gated.
       if(typeof block[key]!=='string'||block[key]==='')continue;
+      const target=key==='href'&&block.kind==='button'?memberDestination(block[key]):null;
+      if(target){
+        if(!await allowMemberTarget(target))return null;
+        copy.href=memberHref(target.id,target.celebrationId);
+        continue;
+      }
       if(isPrivateMediaReference(block[key])||!allowedPublicLink(block[key],blockedIds))
         return null; // never publish a raw private key or public gateway bypass
       copy[key]=block[key];
@@ -73,7 +81,7 @@ async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={}) {
   }
   return copy;
 }
-async function pageView(page,loaders,languageId,context={}) {
+async function pageView(page,loaders,languageId,context={},allowMemberTarget) {
   const published=await loaders.publishedLanguageData();
   if(!published)return null;
   let registry;
@@ -107,7 +115,7 @@ async function pageView(page,loaders,languageId,context={}) {
   // exactly as public translations do during the transition to page-level access.
   const allowed=selected.languageId===(page.sourceLanguageId||'fr')
     ? source.blocks : inheritBlockPolicies(source.blocks,page.blocks,context);
-  const blocks=await Promise.all(allowed.map(b=>safeBlock(b,page.id,loaders,blockedIds,0,context)));
+  const blocks=await Promise.all(allowed.map(b=>safeBlock(b,page.id,loaders,blockedIds,0,context,allowMemberTarget)));
   return {id:page.id,celebrationId:page.celebrationId,
     ...(page.spaceId?{spaceId:page.spaceId}:{}),
     name:typeof source.name==='string'?source.name.slice(0,200):
@@ -126,8 +134,18 @@ async function pageView(page,loaders,languageId,context={}) {
 export function canonicalPrivatePageOptions(env,pageId,{languageId}={}) {
   const loaders=createCanonicalPrivateLoaders(env);
   return {...loaders,pageId,
-    render:async({page,context})=>{
-      const view=await pageView(page,loaders,languageId,context);
+    render:async({page,context},request)=>{
+      const checked=new Map();
+      const allowMemberTarget=({id,celebrationId})=>{
+        const key=celebrationId+'|'+id;
+        if(!checked.has(key)&&checked.size<32)checked.set(key,(async()=>{
+          const target=await loaders.loadPublishedPage(id);
+          if(target?.celebrationId!==celebrationId)return false;
+          return (await allowedPrivatePageIds(request,env,[id],loaders)).length===1;
+        })().catch(()=>false));
+        return checked.get(key)??false;
+      };
+      const view=await pageView(page,loaders,languageId,context,allowMemberTarget);
       return view?Response.json(view):privateNotFound();
     }};
 }

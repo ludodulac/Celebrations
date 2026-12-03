@@ -6,6 +6,8 @@ import {ACCESS_MODES,SPACE_VISIBILITIES,isMemberTypeId} from '../domain/member-a
 import {createCelebrationSpace,getCelebrationSpaces} from '../domain/celebration-spaces.mjs';
 import {celebrationCycle,validateNewCelebrationVersion,celebrationVersionKey} from '../domain/celebration-cycle-registry.mjs';
 import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslation,setCelebrationSpaceTranslation} from '../domain/editor-localization.mjs';
+import {loadSevenStageContent} from '../../editor-demo-preparation-page.mjs';
+import {missingCelebrationPages,celebrationStageOf} from '../domain/celebration-standard-pages.mjs';
 import {managedPage} from '../security/private-editor-boundary.mjs';
 import {acknowledgePrivateRelease,privateReleaseReady,validCelebrationId} from '../persistence/private-release-fence.mjs';
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -73,7 +75,7 @@ function pageDraft(input,old,id,cid,sid,known,registry){
   ...(input.placement==='footer'||old?.placement==='footer'?{placement:'footer'}:{}),
   name:name(input.name??input.title??old?.name??old?.title,180),
   blocks:blocks(input.blocks??old?.blocks??[]),accessPolicy,
-  privateManaged:true,visibility:'draft',publicationStatus:'draft'};
+  privateManaged:true,visibility:old?.visibility==='hidden'?'hidden':'draft',publicationStatus:'draft'};
  if(sid)page.spaceId=sid;
  const versions=input.translations??old?.translations;
  if(versions!==undefined){
@@ -345,6 +347,41 @@ function readResult(state,cid){
   celebrationAccessPolicy:pub.celebrationAccessPolicies?.[cid]??{mode:ACCESS_MODES.PUBLIC},
   languageRegistry:createLanguageRegistry(state.localization?.registry??pub.languageRegistry)};
 }
+async function missingCanonicalPages(env,state,cid){
+ const legacy=await q(env.DB,'SELECT step_key,label FROM celebrations_steps WHERE celebration_id=?',Number(cid)).all();
+ if(!Array.isArray(legacy?.results))fail(503,'Pages historiques indisponibles');
+ const draftPages=state.drafts?.[cid]?.pages??[],publishedPages=state.published?.drafts?.[cid]?.pages??[];
+ const saved=new Set([...draftPages,...publishedPages].map(p=>p.id));
+ const historic=new Set(legacy.results.map(step=>celebrationStageOf(step,cid)?.slug).filter(Boolean));
+ // Migrate only the missing legacy entries into the draft. A page that had
+ // real legacy content must not vanish when the shared draft is first created.
+ const idFor=slug=>slug+'-'+cid;
+ const home='accueil-celebration';
+ const base=await q(env.DB,'SELECT archangel,year FROM celebrations_celebrations WHERE id=?',Number(cid)).first();
+ const historicHome=!saved.has(idFor(home))&&String(base?.archangel??'').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g,'').toLowerCase()==='michael'&&String(base?.year??'').includes('2026');
+ let carried=[];
+ if([...historic].some(slug=>!saved.has(idFor(slug)))||historicHome){
+  const {seed:imported}=await loadSevenStageContent(env,cid);
+  if(!Array.isArray(imported?.pages))fail(503,'Contenus historiques indisponibles');
+  if(historicHome&&imported.pages.find(p=>p.id===idFor(home))?.blocks?.length>1)historic.add(home);
+  const oldIds=new Set([...historic].map(idFor));
+  carried=imported.pages.filter(p=>oldIds.has(p.id)&&!saved.has(p.id));
+ }
+ return [...carried,...missingCelebrationPages(cid,{legacySteps:legacy.results,draftPages:[...draftPages,...carried],publishedPages})];
+}
+// Drafts only: never replace an existing page, change an old audience, or publish a missing page.
+async function ensureCanonicalPages(env,current,cid){
+ const state=copy(current.state);
+ const pages=await missingCanonicalPages(env,state,cid);
+ if(!pages.length)return reply({...readResult(state,cid),addedStandardPages:[]});
+ const draft=state.drafts[cid]??=emptyRecord();
+ draft.pages.push(...pages);
+ assertUnique(state);
+ if(JSON.stringify(state).length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Capacité dépassée');
+ if(!await writeEditorState(env.EDITOR_BUCKET,current,state))conflict();
+ return reply({...readResult(state,cid),addedStandardPages:pages.map(({id,name})=>({id,name}))});
+}
 // Create a real canonical celebration using the existing D1 identity and R2
 // snapshot. The audit key makes retries recover the same draft after a CAS fault.
 // Canonical slot creation is ONLY the activation of a planned annual identity.
@@ -377,15 +414,8 @@ async function createCanonicalCelebration(env,current,source,b,actor){
  const state=copy(current.state);
  state.published??=initialPublication(state);manifests(state.published);
  if(!state.drafts[id]){
-  const labels=[
-   ['accueil-celebration','Accueil de la célébration'],
-   ['preparation','Préparation'],['mercredi','Mercredi'],['jeudi','Jeudi'],
-   ['vendredi','Vendredi'],['samedi','Samedi'],['dimanche','Dimanche'],
-   ['apres-celebration','Après célébration']
-  ];
-  state.drafts[id]={...emptyRecord(),pages:labels.map(([slug,name])=>({
-   id:slug+'-'+id,name,group:'celebration',visibility:'draft',blocks:[]
-  }))};
+  const pages=await missingCanonicalPages(env,state,id);
+  state.drafts[id]={...emptyRecord(),pages};
   // No Wednesday date: celebrations may take place over multiple weeks.
   state.drafts[id].celebrationDates={};
   state.shared.celebrationVisibility={...state.shared.celebrationVisibility,[id]:'hidden'};
@@ -504,10 +534,10 @@ export async function handlePrivateEditorCommand(request,env){
   if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return reply({ok:false,error:'Format invalide'},415);
   const raw=await request.text();if(raw.length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Commande trop volumineuse');
   let b;try{b=JSON.parse(raw)}catch{invalid()}
-  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','duplicate-version','change-version'].includes(b.action))invalid();
+  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -520,6 +550,7 @@ export async function handlePrivateEditorCommand(request,env){
   }
   const state=copy(current.state);state.published??=initialPublication(state);manifests(state.published);
   const registry=createLanguageRegistry(state.localization?.registry??state.published.languageRegistry);
+  if(b.action==='ensure-standard-pages')return await ensureCanonicalPages(env,current,cid);
   if(b.action==='create-celebration')return await createCanonicalCelebration(env,current,cid,b,actor);
   if(b.action==='duplicate-version')return await duplicateCanonicalVersion(env,current,cid,b,known,registry);
   const idMap=Object.create(null);let changed=false;
@@ -531,6 +562,7 @@ export async function handlePrivateEditorCommand(request,env){
   if(b.action==='change-version'){changeContentVersion(state,cid,b,registry);changed=true;}else if(b.action==='page-access'){
    if(!stable(b.id))invalid();
    const access=policy(b.accessPolicy,known),r=state.drafts[cid]??=emptyRecord();
+   if(access.mode===ACCESS_MODES.SELECTED_TYPES)invalid();
    const shared=state.shared.pages.find(p=>p.id===b.id);
    const prior=shared??r.pages.find(p=>p.id===b.id);
    if(!prior)missing();
@@ -542,7 +574,7 @@ export async function handlePrivateEditorCommand(request,env){
    state.shared.pages=state.shared.pages.filter(p=>p.id!==b.id);
    r.pages=r.pages.filter(p=>p.id!==b.id);
    if(access.mode===ACCESS_MODES.PUBLIC){
-    const clean={...copy(prior),visibility:'draft',publicationStatus:'draft'};
+    const clean={...copy(prior),visibility:prior.visibility==='hidden'?'hidden':'draft',publicationStatus:'draft'};
     for(const key of ['accessPolicy','privateManaged','celebrationId','spaceId'])delete clean[key];
     if(prior.group==='page')state.shared.pages.push(clean);else r.pages.push(clean);
    }else{

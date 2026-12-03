@@ -149,7 +149,7 @@ export function mountRealEditorMemberSpaces(root,{celebrations,currentCelebratio
     catch{status.textContent='Session effacée localement ; révocation serveur non confirmée.';}
     finally{busy=false;login.disabled=false;logout.disabled=false;}
   });
-  const readContent=async()=>{const r=await privateTransport({method:'GET',celebration:String(currentCelebrationId)});if(!r.ok)throw Error(r.error);return r};
+  const readContent=async(celebration=currentCelebrationId)=>{const r=await privateTransport({method:'GET',celebration:String(celebration)});if(!r.ok)throw Error(r.error);return r};
   const commandContent=async(action,fields={})=>{const current=await readContent();const r=await privateTransport({method:'POST',action,celebration:String(currentCelebrationId),expectedRevision:current.revision,...fields});if(!r.ok)throw Error(r.error);return r};
   return {openVersion:(...args)=>mounted.openVersion(...args),readContent,commandContent,
     get changed(){return mounted.changed;},getDraft:()=>mounted.getDraft(),

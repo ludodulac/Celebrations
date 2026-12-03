@@ -117,4 +117,36 @@ try{
   console.log('CATEGORY_BROWSER_PASS '+profile);
   await ctx.close();
  }
+
+ // The direct URL for a reserved standard page can open it only if the
+ // server returned the exact authorized ID and celebration in the member list.
+ const href='/?page=member-area&destination=programme-101&forCelebration=101';
+ const memberHTML=await (await handleTrialSite(new Request(HOST+href),env)).text();
+ for(const allowed of [true,false]){
+  const ctx=await browser.newContext({serviceWorkers:'block'});
+  const tab=await ctx.newPage(),read={list:0,page:0};
+  const item={id:'programme-101',celebrationId:'101',name:'Programme vérifié',languageId:'fr'};
+  await tab.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if(u.origin!==HOST)return route.abort();
+   if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:memberHTML});
+   if(u.pathname==='/api/editor-publication')return route.fulfill({json:published});
+   if(u.pathname==='/api/member-account')return route.fulfill({json:{ok:true,expires_at:expiry}});
+   if(u.pathname==='/api/participant/space-pages'){
+    read.list++;return route.fulfill({json:{pages:allowed?[item]:[]}});
+   }
+   if(u.pathname==='/api/participant/space-page'){
+    read.page++;assert.equal(u.searchParams.get('pageId'),item.id);
+    return route.fulfill({json:{...item,blocks:[{id:'one',kind:'text',text:'CONTENU DE DESTINATION'}]}});
+   }
+   if(u.pathname==='/api/participant/celebration-blocks')return route.fulfill({json:{pages:[]}});
+   return route.fulfill({status:404,body:'fixture'});
+  });
+  await tab.goto(HOST+href);
+  await tab.getByText(allowed?'CONTENU DE DESTINATION':'Accès refusé ou révoqué',{exact:true}).waitFor({timeout:8000});
+  assert.equal(read.list,1);
+  assert.equal(read.page,allowed?1:0);
+  await ctx.close();
+ }
+ console.log('MEMBER_DIRECT_LINK_BROWSER_PASS');
 }finally{await browser.close()}

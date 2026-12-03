@@ -1,8 +1,10 @@
+import {createCelebrationPageLinks} from './celebration-page-links.mjs';
 import {validHomeEntryButton,normalizeHomeEntryButton} from './editor-home-entry-button.mjs';
 // M009-A — explicit, fail-closed anonymous projection for published editor data.
 // This is a DATA boundary, not an authorization engine. Reuse canonical M002 rules.
 import {canAccessPage,canAccessPolicy,canAccessBlock,ACCESS_MODES} from './member-access.mjs';
 
+const {memberDestination}=createCelebrationPageLinks();
 const own=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const clone=x=>structuredClone(x);
@@ -33,6 +35,8 @@ export function allowedPublicLink(value,blockedIds=[]){
  try{
   const url=new URL(value,'https://www.ronde-des-archanges-universelle.eu');
   if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return false;
+  if(['www.ronde-des-archanges-universelle.eu','ronde-des-archanges-universelle.eu'].includes(url.hostname)&&
+     memberDestination(url.pathname+url.search))return false;
   if(url.origin==='https://www.ronde-des-archanges-universelle.eu'){
    if(/^\/(?:private|members?|committee|admin)(?:\/|$)/i.test(url.pathname)||
       /^\/api\/(?!editor-trial-audio(?:\/|$))/i.test(url.pathname)||

@@ -411,6 +411,46 @@ async function removeFiles(records){
  render();status.textContent=count+' fichier(s) supprimé(s).';
 }
 async function deleteFile(r){await removeFiles([r])}
+const celebrationPageLinks=createCelebrationPageLinks();
+async function chooseSitePage(block){
+ try{
+  ensureMemberPanel();
+  const current=String(SERVER_ID);
+  const choices=celebrationEntries().filter(c=>/^\d+$/.test(String(c.id)))
+   .map(c=>[String(c.id),celebrationLabel(c)]);
+  const scope=await siteDialog({title:'Lien vers une page du site',confirm:'Choisir la page',fields:[
+   {name:'celebration',label:'Où se trouve la page ?',options:[['general','Pages générales et de bas de page'],...choices],
+    value:choices.some(([id])=>id===current)?current:'general'}]});
+  if(!scope)return;
+  const id=scope.celebration,isGeneral=id==='general';
+  const record=isGeneral?null:await memberPanel.readContent(id);
+  const publicPages=isGeneral?(privateEdit?serverBaseShared?.pages||[]:db.pages.filter(p=>p.group==='page')):
+    (record.record.pages||[]).filter(p=>!p.privateManaged);
+  const prepared=(!isGeneral&&id===current&&!privateEdit?db.pages.filter(p=>p.group==='celebration'):[]);
+  const allPrivatePages=isGeneral?[]:[
+   ...(record.record.pages||[]).filter(p=>p.privateManaged),
+   ...(record.record.spaces||[]).flatMap(space=>space.pages||[])
+  ];
+  const byHref=new Map();
+  for(const p of [...publicPages,...prepared]){
+   if(allPrivatePages.some(privatePage=>privatePage.id===p.id))continue;
+   const href=celebrationPageLinks.publicHref(p,id);
+   if(href)byHref.set(href,p.name);
+  }
+  for(const p of privateEdit?allPrivatePages:[]){
+   const href=celebrationPageLinks.memberHref(p.id,id);
+   if(href)byHref.set(href,p.name+' (réservée)');
+  }
+  if(!byHref.size){siteNotice('Aucune page disponible ici.');return;}
+  const answer=await siteDialog({title:'Page de destination',confirm:'Utiliser cette page',fields:[
+   {name:'href',label:'Page de destination',options:[...byHref],required:true}]});
+  if(!answer||!byHref.has(answer.href))return;
+  block.href=answer.href;
+  for(const k of ['assetId','cover','coverAssetId','download','downloadName'])delete block[k];
+  block.displayAsButton=true;
+  mark();render();
+ }catch(error){siteNotice('Lien non modifié : '+error.message);}
+}
 function buttonHref(x){return x.assetId?(assetUrls.get(x.assetId)||''):(validHref(x.href)?x.href:'')}
 
 const el=s=>document.getElementById(s),w=el('workspace'),status=el('status');
@@ -2087,6 +2127,7 @@ function block(x,p,items=p.blocks,section=null){
    const pick=b(x.download===true?'📄 Choisir un document dans la médiathèque':'📎 Choisir un fichier',
     ()=>chooseFile(x),'sm');
    pick.dataset.action='choose-asset';row.append(pick);
+   if(IS_STAGE&&adminMembersEnabled)row.append(b('↗ Choisir une page du site',()=>void chooseSitePage(x),'sm'));
    if(x.assetId)row.append(n('small','file-chosen','Fichier : '+(fileRecords.get(x.assetId)?.name||'introuvable')));
    box.append(row);
    const downloadOption=n('label','download-button-option');
@@ -3312,8 +3353,10 @@ function celebrations(){
   publication.append(n('strong','','Visibilité de cette célébration'));
   publication.append(publicationActions('celebration',selectedEntry));
 if(adminMembersEnabled){
-  publication.append(accessControls('celebration',selectedEntry));
+  if(privateCatalogue?.celebrationAccessPolicy?.mode&&privateCatalogue.celebrationAccessPolicy.mode!=='PUBLIC')
+   publication.append(n('p','hint','Accès historique global conservé jusqu’à la migration. Les nouveaux droits se règlent page par page.'));
   publication.append(b('Versions privées',()=>showContentVersions(),'sm'));
+  publication.append(b('Compléter les pages standard',()=>completeStandardPages(),'sm'));
  }
    publication.append(b('Dupliquer',()=>duplicateChoice(selectedEntry),'sm'));
    const versions=celebrationMetadata[String(STAGE_SEED.celebrationId)]?.versions||[];
@@ -4161,30 +4204,26 @@ function memberSpaces(){
  memberPanel.showMembers();
  w.append(memberPanelRoot);
 }
-async function refreshPrivateCatalogue(){
- privateCatalogue=await memberPanel.readContent();
-}
-async function editAccess(kind,p){
+async function completeStandardPages(){
  try{
   ensureMemberPanel();
-  if(dirty||db._serverPending){save();await serverSave();if(db._serverPending)return}
-  const current=await memberPanel.readContent();
-  const old=kind==='celebration'?current.celebrationAccessPolicy:p.accessPolicy||{mode:'PUBLIC'};
-  const fields=[{name:'mode',label:'Accès',radio:true,value:old.mode==='PUBLIC'?'PUBLIC':'PRIVATE',options:[['PUBLIC','Public'],['PRIVATE','Réservé aux inscrits à cette célébration']]}];
-  const result=await siteDialog({title:kind==='celebration'?'Accès à la célébration':'Accès à la page',fields,confirm:'Enregistrer'});
-  if(!result)return;
-  const accessPolicy=result.mode==='PUBLIC'?{mode:'PUBLIC'}:{mode:'ALL_PRIVATE_TYPES'};
-  await memberPanel.commandContent(kind==='celebration'?'celebration-access':'page-access',{...(kind==='page'?{id:p.id}:{}),accessPolicy});
+  if(dirty||db._serverPending){siteNotice('Enregistrez d’abord les modifications de cette page.');return;}
+  const result=await memberPanel.commandContent('ensure-standard-pages');
   await serverLoad();await refreshPrivateCatalogue();render();
-  status.textContent=kind==='page'?'Accès enregistré. Publiez la page quand elle sera prête.':'Accès enregistré.';
- }catch(e){siteNotice('Enregistrement impossible : '+e.message)}
+  const added=result.addedStandardPages?.length||0;
+  status.textContent=added?added+' page(s) standard ajoutée(s) en brouillon. Aucune publication.':
+   'Les neuf pages standard sont déjà présentes.';
+ }catch(error){siteNotice('Pages standard : '+error.message);}
+}
+async function refreshPrivateCatalogue(){
+ privateCatalogue=await memberPanel.readContent();
 }
 function privatePageButtons(group,mount){
  for(const p of privateCatalogue?.record?.pages||[]){
   if(!p.privateManaged)continue;
   const pg=p.group==='page'?(p.placement==='footer'?'footer':'page'):'celebration';
   if(pg!==group)continue;
-  const row=n('div','general-page-row');row.append(b(p.name+' · Privé',()=>openManagedPage(p.id)),b('Accès',()=>editAccess('page',p),'sm'));mount.append(row);
+  const row=n('div','general-page-row');row.append(b(p.name+' · Privé',()=>openManagedPage(p.id)),accessControls('page',p));mount.append(row);
  }
 }
 async function openManagedPage(pageId,language='fr'){
@@ -4262,11 +4301,13 @@ async function duplicateChoice(entry){
 function accessControls(kind,p){
  const box=n('div','m020-access'),label=n('label','editor-language-choice','Accès'),select=n('select');
  select.setAttribute('aria-label','Accès '+(kind==='page'?'de la page':'à la célébration'));
- const currentSpace=p.spaceId?privateCatalogue?.record.spaces.find(s=>s.id===p.spaceId):null;
- const original=currentSpace?
-  (currentSpace.visibility==='PUBLIC'?{mode:'PUBLIC'}:
-   currentSpace.accessPolicy.mode==='PUBLIC'?{mode:'ALL_PRIVATE_TYPES'}:currentSpace.accessPolicy):
-  kind==='celebration'?privateCatalogue?.celebrationAccessPolicy:p.accessPolicy;
+ // Legacy spaces still enforce a parent policy until the data migration.
+ // A page setting must never silently change access to sibling pages.
+ if(p.spaceId){
+  box.append(n('span','hint','Accès de cette ancienne version conservé jusqu’à la migration.'));
+  return box;
+ }
+ const original=kind==='celebration'?privateCatalogue?.celebrationAccessPolicy:p.accessPolicy;
  let confirmed=clone(original||{mode:'PUBLIC'}),busy=false;
  for(const [value,title]of [['PUBLIC','Public'],['PRIVATE','Réservé aux inscrits']]){
   const option=n('option','',title);option.value=value;select.append(option);
@@ -4291,23 +4332,14 @@ function accessControls(kind,p){
   busy=true;select.disabled=true;
   try{
    ensureMemberPanel();
-   if(currentSpace){
-    const spaces=clone(privateCatalogue.record.spaces);
-    const target=spaces.find(s=>s.id===currentSpace.id);
-    if(!target)throw Error('Espace introuvable');
-    target.visibility=next.mode==='PUBLIC'?'PUBLIC':'PRIVATE';
-    target.accessPolicy=next.mode==='ALL_PRIVATE_TYPES'?{mode:'PUBLIC'}:next;
-    await memberPanel.commandContent('save',{spaces});
-   }else{
-    await memberPanel.commandContent(kind==='page'?'page-access':'celebration-access',{
+   await memberPanel.commandContent(kind==='page'?'page-access':'celebration-access',{
      ...(kind==='page'?{id:p.id}:{}),accessPolicy:next
-    });
-   }
+   });
    confirmed=clone(next);
    if(privateEdit)await closePrivatePage(true);
    else await serverLoad();
    await refreshPrivateCatalogue();render();
-   status.textContent='✓ Accès enregistré automatiquement.';
+   status.textContent=kind==='page'?'✓ Accès enregistré. Vérifiez la visibilité avant de republier.':'✓ Accès enregistré.';
   }catch(error){
    restore();
    status.textContent='❌ Changement d’accès refusé : '+(error.message||error);

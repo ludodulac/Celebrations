@@ -1,0 +1,34 @@
+// Canonical standard pages. Visibility and access are independent.
+export const CELEBRATION_STAGES=Object.freeze([
+ {label:'Accueil de la célébration',slug:'accueil-celebration'},
+ {label:'Préparation',slug:'preparation'},
+ {label:'Programme',slug:'programme'},
+ {label:'Mercredi',slug:'mercredi'},
+ {label:'Jeudi',slug:'jeudi'},
+ {label:'Vendredi',slug:'vendredi'},
+ {label:'Samedi',slug:'samedi'},
+ {label:'Dimanche',slug:'dimanche'},
+ {label:'Après célébration',slug:'apres-celebration',legacyLabel:'Après préparation'}
+].map(Object.freeze));
+
+const normalize=value=>String(value??'').normalize('NFD')
+ .replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+export function celebrationStageOf({label,step_key}={},celebrationId){
+ const key=normalize(step_key);
+ return CELEBRATION_STAGES.find(s=>key===s.slug+'-'+celebrationId)
+  ??CELEBRATION_STAGES.find(s=>[s.label,s.legacyLabel].filter(Boolean).some(value=>normalize(value)===normalize(label)));
+}
+export function missingCelebrationPages(celebrationId,{draftPages=[],publishedPages=[],legacySteps=[]}={}){
+ if(typeof celebrationId!=='string'||!/^[1-9][0-9]{0,7}$/.test(celebrationId))
+  throw new TypeError('Identifiant de célébration invalide');
+ const saved=new Set([...draftPages,...publishedPages].map(p=>p?.id));
+ const legacy=new Set(legacySteps.map(step=>celebrationStageOf(step,celebrationId)?.slug));
+ return CELEBRATION_STAGES.flatMap(({label,slug})=>{
+  const id=slug+'-'+celebrationId;
+  if(saved.has(id)||legacy.has(slug))return [];
+  const privatePage=slug!=='accueil-celebration';
+  return [{id,name:label,group:'celebration',visibility:'draft',blocks:[],
+   ...(privatePage?{celebrationId,privateManaged:true,publicationStatus:'draft',
+    accessPolicy:{mode:'ALL_PRIVATE_TYPES'}}:{})}];
+ });
+}

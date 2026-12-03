@@ -57,3 +57,21 @@ test('M018-B: no wrong-language fallback, no duplicate page, no untrusted fields
  assert.deepEqual(projectAuthorizedMemberPages(response,'en'),[]);
  assert.throws(()=>projectAuthorizedMemberPages({},'fr'),/Liste invalide/);
 });
+
+test('Canonical site links permit public stages and authorized standard member pages without exposing private URLs',async()=>{
+ const {createCelebrationPageLinks}=await import('../migration/cloudflare/app/domain/celebration-page-links.mjs');
+ const {projectAuthorizedMemberPages}=await import('../migration/cloudflare/app/domain/member-visitor-navigation.mjs');
+ const {allowedPublicLink}=await import('../migration/cloudflare/app/domain/editor-public-projection-security.mjs');
+ const links=createCelebrationPageLinks();
+ assert.equal(links.publicHref({id:'programme-41',group:'celebration'},'41'),'/?celebration=41&page=programme');
+ assert.equal(links.publicHref({id:'programme-42',group:'celebration'},'41'),'');
+ const href=links.memberHref('programme-41','41');
+ assert.deepEqual(links.memberDestination(href+'&lang=en'),{id:'programme-41',celebrationId:'41'});
+ assert.equal(links.memberDestination(href+'&destination=bonjour'),null);
+ assert.equal(links.memberDestination('//other.example'+href),null);
+ assert.equal(allowedPublicLink(href),false);
+ assert.equal(allowedPublicLink('https://ronde-des-archanges-universelle.eu'+href),false);
+ const p={id:'programme-41',name:'Programme',celebrationId:'41',languageId:'fr'};
+ assert.equal(projectAuthorizedMemberPages({pages:[p]},'fr').length,1);
+ assert.equal(projectAuthorizedMemberPages({pages:[{...p,celebrationId:'42'}]},'fr').length,0);
+});

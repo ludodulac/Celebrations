@@ -532,3 +532,26 @@ test('enrollment governs ordinary nested content; historical restrictions also s
   assert.equal((await handleCanonicalPrivatePage(req(),f.env,{pageId:ROOT})).status,404);
  }finally{f.close()}
 });
+
+test('links to reserved pages are included only after the server authorizes their exact destination',async()=>{
+ const f=await setup();
+ try{
+  const {published}=f.state;
+  const target='programme-41';
+  const href='/?page=member-area&destination=programme-41&forCelebration=41';
+  const root=published.drafts['41'].pages.find(p=>p.id===ROOT);
+  root.accessPolicy={mode:'ALL_PRIVATE_TYPES'};
+  root.blocks=[{id:'jump',kind:'button',text:'Aller au programme',href}];
+  published.drafts['41'].pages.push(page(target,{accessPolicy:policy}));
+  published.privatePageReleases[target]={pageId:target,celebrationId:'41',publication:'published'};
+  f.approve();
+  const read=()=>handleCanonicalPrivatePage(req(),f.env,{pageId:ROOT});
+  const visible=await read();
+  assert.equal(visible.status,200);
+  assert.equal((await visible.json()).blocks[0].href,href);
+  f.db.prepare('DELETE FROM celebrations_directory_person_types WHERE person_id=?').run(P);
+  const deniedLink=await read();
+  assert.equal(deniedLink.status,200);
+  assert.deepEqual((await deniedLink.json()).blocks,[]);
+ }finally{f.close()}
+});

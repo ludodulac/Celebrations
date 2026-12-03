@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 import {createHash,pbkdf2Sync} from 'node:crypto';
 import {handleMemberAccount,inviteMember,revokeMember,getMemberAccessStatus,resetMemberPassword}
   from '../migration/cloudflare/member-account-api.mjs';
-import {handleAuth,sha256} from '../migration/cloudflare/auth-api.mjs';
+import {authorize,handleAuth,sha256} from '../migration/cloudflare/auth-api.mjs';
 import {resolveExplicitMemberIdentity} from '../migration/cloudflare/app/security/member-identity-links.mjs';
 import production from '../migration/cloudflare/production-worker.mjs';
 
@@ -171,4 +171,27 @@ test('M020-D — default off, origin protection and uniform public lookup',async
   assert.equal((await f.request({action:'finish_activation',...pending,password_salt:'a'.repeat(64),password_proof:'b'.repeat(64)})).status,400,'expired link is rejected');
   assert.equal((await f.request({action:'adopt_session',participant_token:'f'.repeat(64)})).status,401);
  }finally{mock.restore();f.sqlite.close()}
+});
+
+test('Une même adresse peut être administratrice et inscrite sans fusionner les deux sessions',async()=>{
+ const f=setup();
+ try{
+  f.sqlite.prepare('UPDATE celebrations_admin_sessions SET admin_email=?').run(MAIL);
+  const adminReq=new Request(BASE+'/admin',{headers:{authorization:'Bearer '+ADMIN}});
+  assert.equal(await authorize(adminReq,f.env,true),MAIL);
+  assert.equal(await resolveExplicitMemberIdentity(adminReq,f.env),null,'admin alone is not a member credential');
+  const invite=await inviteMember(f.env.DB,f.env,P,MAIL,{send:true});
+  const activated=await f.request({action:'finish_activation',token:invite.activationToken,email:MAIL,...recovery,
+   password_salt:'c'.repeat(64),password_proof:proof(oldPassword,'c'.repeat(64))});
+  assert.equal(activated.status,200,await activated.clone().text());
+  const login=await f.request({action:'participant_login_derived',email:MAIL,
+   password_proof:proof(oldPassword,'c'.repeat(64))},{target:'/api/auth'});
+  assert.equal(login.status,200);
+  const {token}=await login.json();
+  const memberReq=new Request(BASE+'/api/participant/space-pages',{headers:{authorization:'Bearer '+token}});
+  assert.equal((await resolveExplicitMemberIdentity(memberReq,f.env)).id,P);
+  assert.equal(await authorize(memberReq,f.env,true),null);
+  assert.equal(await authorize(adminReq,f.env,true),MAIL);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
+ }finally{f.sqlite.close();}
 });

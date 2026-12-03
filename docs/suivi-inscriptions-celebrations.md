@@ -27,3 +27,12 @@ intervention en production.
 La validation GitHub Actions de cette branche est hors ligne. Elle inclut les
 tests d'autorisation, les versions privées et leurs traductions, le parcours
 de l'administrateur dans le navigateur, et les vérifications MP3 existantes.
+
+## Deuxième passe
+
+- Les neuf pages de base sont définies en un seul endroit. Les célébrations nouvelles naissent sans publication ; le bouton « Compléter les pages standard » crée les pages manquantes en brouillon. Une page déjà présente en D1 ou R2 n'est pas remplacée.
+- Visibilité et droit d'accès se règlent indépendamment. Changer les droits d'une page masquée ne la rend pas visible. Les anciennes règles globales restent protégées tant que leur migration n'est pas validée.
+- Un bouton peut pointer vers une page existante. Les destinations privées sont uniquement rendues sur une page privée après vérification côté serveur, puis vérifiées à nouveau quand le membre les ouvre.
+- `node scripts/plan-enrollment-migration.mjs snapshot.json catalogue.json` produit un rapport local, sans écriture sur le site. Le catalogue contient les identifiants de célébration, les étapes D1 historiques et la preuve de l'audience actuelle, sans e-mails. Un troisième argument écrit un fichier candidat **uniquement** si le rapport ne contient aucun blocage ; l'import côté staging reste une opération séparée. Les éventuels droits élargis ne sont jamais déduits d'une catégorie ou d'un simple instantané.
+- Les déplacements documentés exigent la révision exacte de la copie, un identifiant unique de bloc, une audience vérifiée et l'absence de traduction ou de référence média privée non migrée. En cas de doute, le rapport bloque plutôt que de perdre du contenu.
+- Pour toute publication ultérieure, il faut une sauvegarde R2/D1 concordante, vérifier à nouveau l'audience, reconstruire les barrières de publication privée des célébrations concernées et exécuter les contrôles anonyme / membre / média sur une copie de préproduction avant de demander l'accord de mise en ligne.

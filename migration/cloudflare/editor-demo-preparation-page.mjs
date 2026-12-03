@@ -12,19 +12,9 @@ import {fiveColourways} from './editor-celebration-themes.mjs';
 import {publicCelebrationEntries} from './app/domain/celebration-cycle-registry.mjs';
 import {eligiblePublicPage,projectPublicPage,privatePublicationIds,allowedPublicLink}
  from './app/domain/editor-public-projection-security.mjs';
+import {CELEBRATION_STAGES,celebrationStageOf} from './app/domain/celebration-standard-pages.mjs';
 const HOST='celebrations-exit-staging.rondes.workers.dev';
-export const STAGES=[
- {label:'Accueil de la célébration',slug:'accueil-celebration'},
- {label:'Préparation',slug:'preparation'},
- {label:'Programme',slug:'programme'},
- {label:'Mercredi',slug:'mercredi'},
- {label:'Jeudi',slug:'jeudi'},
- {label:'Vendredi',slug:'vendredi'},
- {label:'Samedi',slug:'samedi'},
- {label:'Dimanche',slug:'dimanche'},
- // Retain historical slug and its local edits; the requested visible name changes.
- {label:'Après célébration',slug:'apres-celebration',legacyLabel:'Après préparation'}
-];
+export const STAGES=CELEBRATION_STAGES;
 const clean=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const sort=(a,b)=>Number(a.sort_order??999)-Number(b.sort_order??999)||String(a.event_time??'').localeCompare(String(b.event_time??''),'fr')||String(a.id??'').localeCompare(String(b.id??''),'fr');
 const asText=x=>String(x??'');
@@ -228,10 +218,7 @@ export async function loadSevenStageContent(env,selectedId,{publicOnly=false,pub
      p.accessPolicy?.mode&&p.accessPolicy.mode!=='PUBLIC'||
      ['hidden','draft','private'].includes(String(p.visibility||'').toLowerCase())&&
      !releasedIds.has(p.id))).map(p=>p.id):[]);
-  const stageOf=record=>STAGES.find(stage=>
-   clean(record.label)===clean(stage.label)||
-   (stage.legacyLabel&&clean(record.label)===clean(stage.legacyLabel))||
-   clean(record.step_key)===stage.slug+'-'+celebration.id);
+  const stageOf=record=>celebrationStageOf(record,String(celebration.id));
   const visibleSteps=publicOnly?steps.filter(record=>{
    const stage=stageOf(record);
    return !!stage&&!hiddenIds.has(stage.slug+'-'+celebration.id);
@@ -255,7 +242,7 @@ export async function loadSevenStageContent(env,selectedId,{publicOnly=false,pub
    eventIds.has(String(l.event_id)):visibleStepKeys.has(String(l.step_key))):allLinks;
   const pages=STAGES.filter(stage=>!publicOnly||
    !hiddenIds.has(stage.slug+'-'+celebration.id)).map(stage=>{
-   const record=visibleSteps.find(s=>clean(s.label)===clean(stage.label)||(stage.legacyLabel&&clean(s.label)===clean(stage.legacyLabel))||clean(s.step_key)===stage.slug+'-'+celebration.id);
+   const record=visibleSteps.find(s=>stageOf(s)===stage);
    const id=stage.slug+'-'+celebration.id;
    if(!record)return {id,name:stage.label,group:'celebration',blocks:[{id:1,kind:'heading',text:stage.label,align:'center'}]};
    const key=record.step_key;
