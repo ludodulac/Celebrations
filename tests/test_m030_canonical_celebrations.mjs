@@ -85,40 +85,18 @@ test('public English and Spanish are separate from public French and always draf
  assert.throws(()=>validateNewCelebrationVersion(input('Another public English','PUBLIC','en'),{
   ...opts,existing:[publicFR,en]}),/version existe déjà/);
 });
-test('without any real category, no additional version may be created, even public English',()=>{
- const noCategory={...opts,categories:[]};
- for(const [name,scope,language,category] of [
-  ['Michaël English','PUBLIC','en',''],
-  ['Michaël Spanish','PUBLIC','es',''],
-  ['Tous les membres','ALL_PRIVATE_TYPES','fr',''],
-  ['Porteurs','SELECTED_TYPES','fr','porteurs']
- ])assert.throws(()=>validateNewCelebrationVersion(input(name,scope,language,category),noCategory),
-  /Créez d’abord une catégorie/);
- assert.throws(()=>validateNewCelebrationVersion(input('Michaël English','PUBLIC','en'),{
-  ...opts,categories:[{id:'obsolete',name:'Ancienne',disabled:true}]}),/Créez d’abord une catégorie/);
-});
-test('private version requires real active categories; never invent one',()=>{
- assert.throws(()=>validateNewCelebrationVersion(input('Private French','SELECTED_TYPES','fr','porteurs'),{
-  ...opts,categories:[]}),/Créez d’abord une catégorie/);
- assert.throws(()=>validateNewCelebrationVersion(input('Private French','SELECTED_TYPES','fr','unknown'),opts),
-  /catégorie désactivée|Destinataires inconnus/);
- assert.throws(()=>validateNewCelebrationVersion(input('Private French','SELECTED_TYPES','fr','inactif'),opts),
-  /catégorie désactivée|Destinataires inconnus/);
- assert.throws(()=>canonicalAudience({scope:'ALL_PRIVATE_TYPES'},[]),/Créez d’abord une catégorie/);
- assert.throws(()=>canonicalAudience({scope:'OTHER'},categories),/Destinataires inconnus/);
-});
-test('different category or language permits private versions, but same pair conflicts',()=>{
- const french=validateNewCelebrationVersion(input('Michaël — porteurs FR','SELECTED_TYPES','fr','porteurs'),opts);
- assert.equal(french.key,'category:porteurs|fr');
- const english=validateNewCelebrationVersion(input('Michaël — porteurs EN','SELECTED_TYPES','en','porteurs'),{
-  ...opts,existing:[publicFR,french]});
- assert.equal(english.key,'category:porteurs|en');
- assert.throws(()=>validateNewCelebrationVersion(input('Another porteurs French','SELECTED_TYPES','fr','porteurs'),{
-  ...opts,existing:[publicFR,french,english]}),/version existe déjà/);
- assert.equal(celebrationVersionKey({scope:'ALL_PRIVATE_TYPES',categoryId:''},'fr'),'ALL_PRIVATE_TYPES|fr');
+test('new versions have two audiences, while historical category keys remain readable',()=>{
+ const fr=validateNewCelebrationVersion(input('Michaël — inscrits','ALL_PRIVATE_TYPES','fr'),{...opts,categories:[]});
+ assert.deepEqual(fr.audience,{scope:'ALL_PRIVATE_TYPES',categoryId:''});
+ assert.equal(fr.key,'ALL_PRIVATE_TYPES|fr');
+ assert.throws(()=>validateNewCelebrationVersion(input('Michaël — inscrits bis','ALL_PRIVATE_TYPES','fr'),{
+   ...opts,existing:[publicFR,fr]}),/version existe déjà/);
+ assert.throws(()=>validateNewCelebrationVersion(input('Private French','SELECTED_TYPES','fr','porteurs'),opts),
+   /Seuls le public et les inscrits/);
+ assert.equal(celebrationVersionKey({scope:'SELECTED_TYPES',categoryId:'porteurs'},'fr'),'category:porteurs|fr');
  assert.throws(()=>celebrationVersionKey({scope:'SELECTED_TYPES',categoryId:''},'fr'),TypeError);
- assert.throws(()=>celebrationVersionKey({scope:'PUBLIC',categoryId:'porteurs'},'fr'),TypeError);
- assert.throws(()=>celebrationVersionKey({scope:'HACKED',categoryId:''},'fr'),TypeError);
+ assert.throws(()=>canonicalAudience({scope:'PUBLIC',categoryId:'porteurs'}),RangeError);
+ assert.throws(()=>celebrationVersionKey({scope:'OTHER'},'fr'),TypeError);
 });
 test('invalid language ids, unpublished or non-existing languages are refused',()=>{
  assert.throws(()=>validateNewCelebrationVersion(input('Chinese','PUBLIC','zh'),opts),/langue n’est pas disponible/);
@@ -165,12 +143,11 @@ test('M05–M06 existing editor has one 14-cycle selector and one safeguarded va
  assert.ok(start>0&&end>start,'Only one dialogue for duplication within a celebration');
  const dialog=editor.slice(start,end);
  for(const word of ['Nom distinct de la version','Destinataires','Langue',
-  "if(!categories.length)",'Création non confirmée par le serveur',
+  'ALL_PRIVATE_TYPES','Création non confirmée par le serveur',
   "memberPanel.commandContent('duplicate-version'"]){
   assert.ok(dialog.includes(word),'Missing UI requirement: '+word);
  }
- assert.ok(dialog.indexOf("if(!categories.length)")<dialog.indexOf("await siteDialog("),
-  'Cannot offer a new version when no category exists');
+ assert.doesNotMatch(dialog,/memberPanel\.categories|CATEGORY:|SELECTED_TYPES/);
  const catalog=editor.slice(editor.indexOf('function celebrations(){'),
   editor.indexOf('// Media usage is obtained'));
  assert.ok(catalog.includes('cycleRegistry.CELEBRATION_CYCLE_START'));

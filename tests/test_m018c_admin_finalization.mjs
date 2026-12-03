@@ -32,7 +32,7 @@ test('M018-C retains the editor shell and adds compact admin navigation',()=>{
  assert.match(html,/data-tab="celebrations"/);
  assert.match(html,/data-tab="members-spaces"/);
  assert.doesNotMatch(html,/data-tab="participants"/);
- assert.match(html,/data-tab="languages-categories"/);
+ assert.doesNotMatch(html,/data-tab="languages-categories"/);
  assert.ok(DEMO_CLIENT.includes('function m018LanguagesCategories('));
  assert.ok(DEMO_CLIENT.includes('renameLanguage(editorLocalization.registry'));
  assert.ok(!DEMO_CLIENT.includes('setLanguageActive(editorLocalization.registry'),'M020: no manual language activation');

@@ -82,15 +82,10 @@ function publicCelebrationEntries(rows=[],visibility={},policies={}){
  }
  return preparedCelebrationSlots().map(slot=>selected.get(slot.slotKey)).filter(Boolean);
 }
-function canonicalAudience({scope,categoryId}={},categories=[]){
- const active=new Set(categories.filter(c=>!c.disabled&&typeof c.id==='string').map(c=>c.id));
- if(scope==='PUBLIC'&&(!categoryId))return Object.freeze({scope:'PUBLIC',categoryId:''});
- // No fake categories. Until one is created, there is no private variant.
- if(!active.size)throw new RangeError('Créez d’abord une catégorie pour les versions privées');
- if(scope==='ALL_PRIVATE_TYPES'&&!categoryId)return Object.freeze({scope,categoryId:''});
- if(scope==='SELECTED_TYPES'&&typeof categoryId==='string'&&active.has(categoryId))
-  return Object.freeze({scope,categoryId});
- throw new RangeError('Destinataires inconnus ou catégorie désactivée');
+function canonicalAudience({scope,categoryId}={}){
+ if(['PUBLIC','ALL_PRIVATE_TYPES'].includes(scope)&&!categoryId)
+  return Object.freeze({scope,categoryId:''});
+ throw new RangeError('Seuls le public et les inscrits à la célébration sont autorisés pour une nouvelle version');
 }
 function celebrationVersionKey(audience,languageId){
  const {scope,categoryId=''}=audience||{};
@@ -100,20 +95,15 @@ function celebrationVersionKey(audience,languageId){
   throw new TypeError('Langue invalide');
  return (scope==='SELECTED_TYPES'?'category:'+categoryId:scope)+'|'+languageId;
 }
-function validateNewCelebrationVersion(input,{celebrationTitle,existing=[],categories=[],languages=[]}={}){
+function validateNewCelebrationVersion(input,{celebrationTitle,existing=[],languages=[]}={}){
  if(!input||typeof input!=='object')throw new TypeError('Version requise');
  const title=String(input.name||'').trim();
  if(!title||title.length>120||normalize(title)===normalize(celebrationTitle))
   throw new RangeError('Donnez un nom différent à cette version');
  if(!Array.isArray(existing))throw new TypeError('Versions existantes requises');
- // M030 owner rule: while NO actual active category is defined, NO duplicate
- // celebration version may be created (including a second public language).
- // Michaël 2026's existing public French version remains available.
- if(!Array.isArray(categories)||!categories.some(c=>c&&!c.disabled&&typeof c.id==='string'&&c.id.trim()))
-  throw new RangeError('Créez d’abord une catégorie avant de dupliquer cette célébration');
  if(existing.some(v=>normalize(v.name)===normalize(title)))
   throw new RangeError('Ce nom de version existe déjà');
- const audience=canonicalAudience(input.audience,categories);
+ const audience=canonicalAudience(input.audience);
  if(!languages.some(l=>l.id===input.languageId))
   throw new RangeError('Cette langue n’est pas disponible');
  const key=celebrationVersionKey(audience,input.languageId);

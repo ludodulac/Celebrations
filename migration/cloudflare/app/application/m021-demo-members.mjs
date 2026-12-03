@@ -33,19 +33,19 @@ export async function m021DemoCreate(db,env,directory,actor,body){
  const givenName=String(body.givenName||'').trim(),familyName=String(body.familyName||'').trim();
  const typeId=String(body.typeId||''),cids=body.celebrationIds;
  if(!givenName||givenName.length>80||!familyName||familyName.length>80||
-    !/^member-type:[A-Za-z0-9._:-]{1,120}$/.test(typeId)||
+    (typeId&&!/^member-type:[A-Za-z0-9._:-]{1,120}$/.test(typeId))||
     !Array.isArray(cids)||!cids.length||cids.length>12)
   throw new TypeError('Champs invalides');
  const ids=[...new Set(cids.map(toD1CelebrationId))];
  if(ids.length!==cids.length)throw new TypeError('Célébration répétée');
- if(!(await directory.getMemberTypes()).some(t=>t.id===typeId&&!t.disabled))
+ if(typeId&&!(await directory.getMemberTypes()).some(t=>t.id===typeId&&!t.disabled))
   throw new RangeError('Catégorie inconnue');
  for(const id of ids)if(!await sql(db,'SELECT id FROM celebrations_celebrations WHERE id=?',id).first())
    throw new RangeError('Célébration inconnue');
  const email='m021-'+crypto.randomUUID().replaceAll('-','')+'@test.invalid';
  const created=await commitAuditedDirectoryAdmin(db,directory,actor,{
   action:'create_person',givenName,familyName,email,displayName:'',
-  typeIds:[typeId],celebrationId:String(ids[0])
+  typeIds:typeId?[typeId]:[],celebrationId:String(ids[0])
  });
  const personId=created.result.id;
  // Marker is created before activation: only records with this marker can be deleted.
@@ -65,7 +65,7 @@ export async function m021DemoCreate(db,env,directory,actor,body){
  ]);
  if(updated.some(r=>Number(r?.meta?.changes)!==1))
   throw new Error('Activation incomplète');
- return {personId,email,givenName,familyName,celebrations:ids,categories:[typeId]};
+ return {personId,email,givenName,familyName,celebrations:ids,categories:typeId?[typeId]:[]};
 }
 export async function m021DemoDelete(db,actor,personId){
  if(typeof personId!=='string'||!/^person:[0-9a-f-]{36}$/.test(personId))

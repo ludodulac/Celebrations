@@ -502,3 +502,33 @@ test('M020-A: signed-in selector languages come only from pages this participant
   body=await response.json();assert.deepEqual(body,{pages:[],languages:[]});
  }finally{f.close()}
 });
+
+test('enrollment governs ordinary nested content; historical restrictions also survive translation', async()=>{
+ const f=await setup();
+ try{
+  const {published}=f.state;
+  const root=published.drafts['41'].pages.find(p=>p.id===ROOT);
+  root.accessPolicy={mode:'ALL_PRIVATE_TYPES'};
+  root.blocks=[
+   {id:7,kind:'section',columns:[[{id:8,kind:'text',text:'Pour les inscrits'}]]},
+   {id:9,kind:'section',accessPolicy:policy,columns:[[{id:10,kind:'text',text:'Restriction historique'}]]},
+   {id:11,kind:'text',text:'Bloc masqué',hideOnSite:true}
+  ];
+  published.privateTranslationReleases[ROOT].variants.en.blocks=[
+   {id:'8',kind:'text',text:'For all participants'},
+   {id:'10',kind:'text',text:'Legacy limited translation'}
+  ];
+  f.approve();
+  f.db.prepare('DELETE FROM celebrations_directory_person_types WHERE person_id=?').run(P);
+  for(const [languageId,expected] of [['fr','Pour les inscrits'],['en','For all participants']]){
+   const authorized=await handleCanonicalPrivatePage(req(),f.env,{pageId:ROOT,languageId});
+   assert.equal(authorized.status,200);
+   const payload=await authorized.text();
+   assert.ok(payload.includes(expected));
+   assert.doesNotMatch(payload,/historique|limited|masqué/);
+  }
+  f.db.prepare('DELETE FROM celebrations_directory_private_space_enrollments WHERE person_id=?').run(P);
+  f.db.prepare('DELETE FROM celebrations_directory_person_celebrations WHERE person_id=? AND celebration_id=?').run(P,41);
+  assert.equal((await handleCanonicalPrivatePage(req(),f.env,{pageId:ROOT})).status,404);
+ }finally{f.close()}
+});

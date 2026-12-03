@@ -103,25 +103,20 @@ function spaceDraft(input,old,id,cid,pages,known,registry){
  return out;
 }
 // Move one authored variant atomically. Never reuse a target variant or a release.
-function changeContentVersion(state,cid,b,known,registry){
- const record=state.drafts[cid],space=record?.spaces?.find(s=>s.id===b.spaceId);
- const source=space?.pages.find(p=>p.id===b.pageId);
- if(!source||!registry.languages.some(l=>l.id===b.languageId)||!registry.languages.some(l=>l.id===b.targetLanguageId))invalid();
- const content=b.languageId==='fr'?{name:source.name,blocks:copy(source.blocks)}:source.translations?.[b.languageId];
+function changeContentVersion(state,cid,b,registry){
+ const space=state.drafts[cid]?.spaces?.find(s=>s.id===b.spaceId);
+ const page=space?.pages.find(p=>p.id===b.pageId);
+ if(!page||!registry.languages.some(l=>l.id===b.languageId)||!registry.languages.some(l=>l.id===b.targetLanguageId))invalid();
+ const content=b.languageId==='fr'?{name:page.name,blocks:copy(page.blocks)}:page.translations?.[b.languageId];
  if(!content)missing();
- const access=policy(b.typeIds?.length?{mode:ACCESS_MODES.SELECTED_TYPES,typeIds:b.typeIds}:{mode:ACCESS_MODES.PUBLIC},known);
- const same=(a,c)=>JSON.stringify(a)===JSON.stringify(c);
- let target=record.spaces.find(s=>s.visibility===SPACE_VISIBILITIES.PRIVATE&&same(s.accessPolicy,access));
- if(target===space&&b.languageId===b.targetLanguageId)return;
- const norm=v=>String(v).trim().toLocaleLowerCase();
- let page=target?.pages.find(p=>norm(p.name)===norm(source.name));
- if(page&&(b.targetLanguageId==='fr'?(page.blocks.length>0||!Object.keys(page.translations||{}).length):page.translations?.[b.targetLanguageId]))conflict();
- if(!target){target=spaceDraft({name:'Version par catégorie',visibility:SPACE_VISIBILITIES.PRIVATE,accessScope:'CELEBRATION',accessPolicy:access},null,'space:'+crypto.randomUUID(),cid,[],known,registry);record.spaces.push(target)}
- if(!page){page=pageDraft({name:source.name,blocks:[],accessPolicy:{mode:ACCESS_MODES.PUBLIC}},null,'page:'+crypto.randomUUID(),cid,target.id,known,registry);target.pages.push(page)}
- if(b.targetLanguageId==='fr'){page.blocks=copy(content.blocks)}else page.translations={...page.translations,[b.targetLanguageId]:copy(content)};
- if(b.languageId==='fr')source.blocks=[];else delete source.translations[b.languageId];
- if(!source.blocks.length&&!Object.keys(source.translations||{}).length)space.pages=space.pages.filter(p=>p.id!==source.id);
- removePage(state.published,cid,source.id);removePage(state.published,cid,page.id);
+ if(b.languageId===b.targetLanguageId)return;
+ if(b.targetLanguageId==='fr'?(page.blocks.length>0||!Object.keys(page.translations||{}).length):page.translations?.[b.targetLanguageId])conflict();
+ // Keep the exact space and page policies, identity and enrollment relationships.
+ if(b.targetLanguageId==='fr')page.blocks=copy(content.blocks);
+ else page.translations={...page.translations,[b.targetLanguageId]:copy(content)};
+ if(b.languageId==='fr')page.blocks=[];
+ else delete page.translations[b.languageId];
+ removePage(state.published,cid,page.id);
 }
 function indexIds(state){
  const pages=new Set(),spaces=new Set();
@@ -441,7 +436,7 @@ async function duplicateCanonicalVersion(env,current,cid,b,known,registry){
  try{version=validateNewCelebrationVersion({
   name:b.name,languageId:b.languageId,
   audience:{scope:b.scope,categoryId:b.categoryId||''}
- },{celebrationTitle,existing,categories:[...known].map(id=>({id})),
+ },{celebrationTitle,existing,
   languages:registry.languages});}
  catch(e){fail(409,String(e.message||'Version déjà existante'))}
  if(version.audience.scope==='PUBLIC'){
@@ -456,9 +451,7 @@ async function duplicateCanonicalVersion(env,current,cid,b,known,registry){
   }
  }else{
   record.spaces??=[];
-  const policyTarget=version.audience.scope==='ALL_PRIVATE_TYPES'?
-   {mode:ACCESS_MODES.ALL_PRIVATE_TYPES}:
-   {mode:ACCESS_MODES.SELECTED_TYPES,typeIds:[version.audience.categoryId]};
+  const policyTarget={mode:ACCESS_MODES.ALL_PRIVATE_TYPES};
   let target=record.spaces.find(space=>space.visibility===SPACE_VISIBILITIES.PRIVATE&&
    JSON.stringify(space.accessPolicy)===JSON.stringify(policyTarget));
   if(!target){
@@ -514,7 +507,7 @@ export async function handlePrivateEditorCommand(request,env){
   if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','duplicate-version','change-version'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId','typeIds']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -535,7 +528,7 @@ export async function handlePrivateEditorCommand(request,env){
    await acknowledgePrivateRelease(env.DB,state.published,cid,state.publishedRevision,releasedSpaces(state.published,cid));
    return reply({...readResult(state,cid),privateReleaseReady:true});
   }
-  if(b.action==='change-version'){changeContentVersion(state,cid,b,known,registry);changed=true;}else if(b.action==='page-access'){
+  if(b.action==='change-version'){changeContentVersion(state,cid,b,registry);changed=true;}else if(b.action==='page-access'){
    if(!stable(b.id))invalid();
    const access=policy(b.accessPolicy,known),r=state.drafts[cid]??=emptyRecord();
    const shared=state.shared.pages.find(p=>p.id===b.id);

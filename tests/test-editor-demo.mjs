@@ -383,26 +383,12 @@ test('M028: language management is a local display preference under existing Set
  assert.doesNotMatch(changed,/fetch\(|serverSave\(|serverPublish\(|publishPage\(/,
   'Changing the display preference cannot touch the server or publications');
 });
-test('M028: simplified navigation hides languages, complete navigation keeps Categories and private rights',()=>{
- const start=DEMO_CLIENT.indexOf('function applyAdminMenu(){');
- const end=DEMO_CLIENT.indexOf('const {validIso',start);
- assert.ok(start>0&&end>start);
- const menu=DEMO_CLIENT.slice(start,end);
- assert.ok(menu.includes("languagesLink.hidden=!adminMembersEnabled"));
- assert.ok(menu.includes("languagesLink.style.display=adminMembersEnabled?'':'none'"));
- assert.ok(menu.includes("languagesLink.textContent='◇ Catégories'"));
- const members=DEMO_CLIENT.slice(DEMO_CLIENT.indexOf('function memberSpaces(){'),
-  DEMO_CLIENT.indexOf('async function refreshPrivateCatalogue(){'));
- assert.ok(members.includes("if(tab==='languages-categories')memberPanel.showCategories()"));
- assert.ok(members.includes("else memberPanel.showMembers()"));
- assert.ok(!members.includes("m018LanguagesCategories()"),
-  'Languages no longer duplicated in category/member navigation');
- assert.ok(DEMO_CLIENT.includes("if(!adminMembersEnabled&&['members-spaces','participants','languages-categories'].includes(tab))tab='pages'"),
-  'Old saved language tab returns to Pages in simplified mode instead of rendering blank');
- assert.ok(DEMO_CLIENT.includes("if(!adminMembersEnabled&&['members-spaces','participants','languages-categories'].includes(t))return"),
-  'Hidden language tab cannot be entered while simplified');
+test('The editor has no member categories menu; old links return to Members or Pages',()=>{
  const html=readFileSync(new URL('../migration/cloudflare/editor-demo-preparation-page.mjs',import.meta.url),'utf8');
- assert.match(html,/data-tab="languages-categories" hidden style="display:none">◇ Catégories/);
+ assert.doesNotMatch(html,/data-tab="languages-categories"/);
+ assert.doesNotMatch(DEMO_CLIENT,/memberPanel\.showCategories/);
+ assert.match(DEMO_CLIENT,/if\(t==='languages-categories'\)t=adminMembersEnabled\?'members-spaces':'pages'/);
+ assert.match(DEMO_CLIENT,/memberPanel\.showMembers\(\)/);
 });
 test('M028: French page editing is unchanged and language picker is explicitly opt-in',()=>{
  const start=DEMO_CLIENT.indexOf("const row=n('div','editor-language-row m020-settings')");

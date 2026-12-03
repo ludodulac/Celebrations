@@ -38,13 +38,7 @@ function applyAdminMenu(){
  if(!IS_STAGE)return;
  const memberLink=document.querySelector('[data-tab="members-spaces"]');
  if(memberLink)memberLink.hidden=!adminMembersEnabled;
- const languagesLink=document.querySelector('[data-tab="languages-categories"]');
- if(languagesLink){
-  // Categories stay accessible in complete mode. Language tools move into Settings.
-  languagesLink.hidden=!adminMembersEnabled;
-  languagesLink.style.display=adminMembersEnabled?'':'none';
-  languagesLink.textContent='◇ Catégories';
- }
+
 }
 const {validIso,prettyDate,validTime,validHref,validColor}=createEditorLocalRules();
 const cycleRegistry=createCelebrationCycleRegistry();
@@ -1650,7 +1644,7 @@ function save(explicit=false){
   status.textContent='Enregistrement impossible : vérifiez l’espace disponible.';
  }
 }
-function enter(t,p){if(!adminMembersEnabled&&['members-spaces','participants','languages-categories'].includes(t))return;if(privateEdit){if(t==='members-spaces')closePrivatePage();return;}if(['members-spaces','participants','languages-categories'].includes(t))preview=false;if(dirty){save();if(dirty)return}if(p)id=p;clearLocaleView();selectedBlockId=null;blockEditSession=null;tab=t;render();}
+function enter(t,p){if(t==='languages-categories')t=adminMembersEnabled?'members-spaces':'pages';if(!adminMembersEnabled&&['members-spaces','participants'].includes(t))return;if(privateEdit){if(t==='members-spaces')closePrivatePage();return;}if(['members-spaces','participants'].includes(t))preview=false;if(dirty){save();if(dirty)return}if(p)id=p;clearLocaleView();selectedBlockId=null;blockEditSession=null;tab=t;render();}
 let blockEditSession=null;
 function refreshBlockEditBaseline(){
  if(!blockEditSession)return;
@@ -3319,7 +3313,7 @@ function celebrations(){
   publication.append(publicationActions('celebration',selectedEntry));
 if(adminMembersEnabled){
   publication.append(accessControls('celebration',selectedEntry));
-  publication.append(b('Versions par catégorie',()=>showContentVersions(),'sm'));
+  publication.append(b('Versions privées',()=>showContentVersions(),'sm'));
  }
    publication.append(b('Dupliquer',()=>duplicateChoice(selectedEntry),'sm'));
    const versions=celebrationMetadata[String(STAGE_SEED.celebrationId)]?.versions||[];
@@ -3330,7 +3324,7 @@ if(adminMembersEnabled){
    for(const version of versions){
     const publicLabel=version.audience?.scope==='PUBLIC'?'Public':
       version.audience?.scope==='ALL_PRIVATE_TYPES'?'Privé — Tous les inscrits':
-      'Privé — catégorie '+(availableCategories.find(c=>c.id===version.audience?.categoryId)?.name||version.audience?.categoryId||'');
+      'Privé — accès historique conservé';
     const lang=editorLocalization.registry.languages.find(l=>l.id===version.languageId)?.name||version.languageId;
     versionList.append(n('p','m030-version-entry',version.name+' — '+publicLabel+' — '+lang+' — Brouillon'));
    }
@@ -4151,13 +4145,12 @@ function m018LanguagesCategories(parent=w){
   parent.append(panel);
 
  }
-let privateCatalogue=null,availableCategories=[];
+let privateCatalogue=null;
 function ensureMemberPanel(){
  if(memberPanel)return;
  memberPanelRoot=n('div','real-member-spaces');
  memberPanel=M012B.mount(memberPanelRoot,{celebrations:celebrationEntries(),currentCelebrationId:String(STAGE_SEED.celebrationId),
   styleNonce:document.querySelector('script[nonce]')?.nonce,css:M012B.css,onEditPage:openPrivatePage,
-  onCategories:types=>{availableCategories=types;},
   onSessionChange:active=>{if(!active&&privateEdit)closePrivatePage(true);}});
  void memberPanel.readContent().then(value=>{privateCatalogue=value;if(['pages','footer','celebrations'].includes(tab))render()}).catch(()=>{});
 }
@@ -4165,9 +4158,7 @@ function memberSpaces(){
  if(!IS_STAGE||typeof M012B==='undefined')return;
  if(!adminMembersEnabled)return;
  ensureMemberPanel();
- // The existing complete-mode entry now shows categories only.
- if(tab==='languages-categories')memberPanel.showCategories();
- else memberPanel.showMembers();
+ memberPanel.showMembers();
  w.append(memberPanelRoot);
 }
 async function refreshPrivateCatalogue(){
@@ -4213,7 +4204,7 @@ async function openManagedPage(pageId,language='fr'){
 async function showContentVersions(){
  try{
   ensureMemberPanel();if(dirty){save();await serverSave();if(db._serverPending)return}
-  availableCategories=await memberPanel.categories();await refreshPrivateCatalogue();
+  await refreshPrivateCatalogue();
   w.replaceChildren();w.append(b('← Célébrations',()=>{tab='celebrations';render()}));
   memberPanel.showSpaces();w.append(memberPanelRoot);
  }catch(e){siteNotice('Versions indisponibles : '+e.message)}
@@ -4227,17 +4218,9 @@ async function duplicateChoice(entry){
  }
  try{
   ensureMemberPanel();
-  const categories=(await memberPanel.categories()).filter(t=>!t.disabled);
-  // No unpublished version may be made until a real category exists,
-  // including extra PUBLIC languages (M030 owner rule).
-  if(!categories.length){
-   siteNotice('Pour créer une autre version, commencez par définir une catégorie dans « Catégories ». Michaël Public / Français reste inchangée.');
-   return;
-  }
   const audienceOptions=[
    ['PUBLIC','Public — accessible à tous'],
-   ...(categories.length?[['ALL_PRIVATE_TYPES','Privé — tous les inscrits']]:[]),
-   ...categories.map(c=>['CATEGORY:'+c.id,'Privé — '+c.name])
+   ['ALL_PRIVATE_TYPES','Privé — tous les inscrits']
   ];
   const languages=editorLocalization.registry.languages;
   const answer=await siteDialog({
@@ -4253,20 +4236,18 @@ async function duplicateChoice(entry){
    ],confirm:'Créer la version en brouillon'
   });
   if(!answer)return;
-  const selected=String(answer.audience||'PUBLIC');
-  const scope=selected.startsWith('CATEGORY:')?'SELECTED_TYPES':selected;
-  const categoryId=selected.startsWith('CATEGORY:')?selected.slice(9):'';
+  const scope=String(answer.audience||'PUBLIC');
   const existing=[{name:celebrationLabel(entry),key:'PUBLIC|fr'},
    ...(celebrationMetadata[String(STAGE_SEED.celebrationId)]?.versions||[])];
   // Instant feedback, but the R2 CAS + canonical server validation is authoritative.
   const version=cycleRegistry.validateNewCelebrationVersion({
-   name:answer.name,audience:{scope,categoryId},languageId:answer.languageId
+   name:answer.name,audience:{scope},languageId:answer.languageId
   },{
-   celebrationTitle:celebrationLabel(entry),existing,categories,languages
+   celebrationTitle:celebrationLabel(entry),existing,languages
   });
   const result=await memberPanel.commandContent('duplicate-version',{
    name:version.name,scope:version.audience.scope,
-   categoryId:version.audience.categoryId,languageId:version.languageId
+   languageId:version.languageId
   });
   if(!result?.createdVersion)throw Error('Création non confirmée par le serveur.');
   serverRevision=result.revision;
@@ -4387,8 +4368,11 @@ async function publishPrivatePage(action,visibility='draft'){
 function privatePageWorkspace(){
  const selectors=n('div','editor-language-row');
  const langLabel=n('label','editor-language-choice','Langue'),lang=n('select');lang.setAttribute('aria-label','Langue');
+ for(const {id,name} of editorLocalization.registry.languages){
+  const option=n('option','',name);option.value=id;lang.append(option);
+ }
  lang.value=privateEdit.languageId||'fr';
- lang.onchange=async()=>{if(dirty&&!await savePrivatePage())return;const language=lang.value,title=page().name,type=privateCatalogue.record.spaces.find(s=>s.id===page().spaceId)?.accessPolicy.typeIds?.[0]||'',pid=page().id,sid=page().spaceId;await closePrivatePage(true);if(sid)await memberPanel.openVersion(type,language,title);else await openManagedPage(pid,language)};
+ lang.onchange=async()=>{if(dirty&&!await savePrivatePage())return;const language=lang.value,pid=page().id,sid=page().spaceId;await closePrivatePage(true);if(sid)await memberPanel.openVersion(sid,pid,language);else await openManagedPage(pid,language)};
  langLabel.append(lang);selectors.append(langLabel);
  if(adminMembersEnabled)selectors.append(accessControls('page',page()));
  else selectors.append(n('p','m021-private-warning','Page privée existante : les droits sont conservés. Réactivez le mode complet pour les modifier.'));
@@ -4552,9 +4536,10 @@ function m031UpgradeAdmin(){
 function render(){
  // The previous rail panel survives #workspace.replaceChildren on desktop.
  document.querySelector('.stage-editor .rail > .m031-rail-pages')?.remove();
- if(!adminMembersEnabled&&['members-spaces','participants','languages-categories'].includes(tab))tab='pages';
+ if(tab==='languages-categories')tab='members-spaces';
+ if(!adminMembersEnabled&&['members-spaces','participants'].includes(tab))tab='pages';
  applyAdminMenu();
- const inMembers=['members-spaces','participants','languages-categories'].includes(tab);
+ const inMembers=['members-spaces','participants'].includes(tab);
  document.querySelector('.stage-editor')?.classList.toggle('is-catalogue',inMembers);
  const result=renderEditorFrame({IS_STAGE,document,STAGE_SEED,page,pageSlug,stateOfPage,editorDragState,editorDragFinish,undoAnchor,resetUndoHistory,ensureUndoButton,applyPalette,w,tab,preview,el,pages,footerPages,celebrations:privateEdit?privatePageWorkspace:celebrations,media,userGuide,settings,memberSpaces});
  m031UpgradeAdmin();

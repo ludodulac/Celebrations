@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci --ignore-scripts
-      - run: node --test tests/test_mission002_member_access.mjs tests/test_m008c_private_server_access.mjs
+      - run: node --test tests/test_mission002_member_access.mjs tests/test_m008c_private_server_access.mjs tests/test_m011b_private_content_integration.mjs tests/test_m012c_private_editor_publication.mjs tests/test_m030_canonical_celebrations.mjs
       - run: node --test tests/test_member_block_access.mjs tests/test_m020d_member_brevo.mjs tests/test_m018b_visitor_language_navigation.mjs tests/test_m020a_visitor_languages.mjs
       - run: node --test tests/test_m025_mp3_multipart.mjs tests/test_m026_real_mp3_detection.mjs tests/test-m020c-media-upload.mjs tests/test_editor_m10_footer_mp3_public_gallery.mjs
       - run: npm run test:reference
@@ -29,6 +29,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/finalisation04_real_handlers_isolated_browser.mjs
       - run: node scripts/test-member-category-browser.mjs
+      - run: node scripts/test-enrollment-admin-browser.mjs
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py
       - run: python scripts/audit_production_supabase_paths.py

@@ -100,11 +100,11 @@ export function inheritBlockPolicies(blocks,source,context={}){
  const walk=(items,parentDenied=false)=>{for(const b of Array.isArray(items)?items:[]){
   if(!b||typeof b!=='object')continue;
   const blocked=parentDenied||!canAccessBlock(b,context);
-  if(blocked&&typeof b.id==='string')denied.add(b.id);
+  if(blocked&&(typeof b.id==='string'||Number.isSafeInteger(b.id)))denied.add(String(b.id));
   for(const col of Array.isArray(b.columns)?b.columns:[])walk(col,blocked);
  }};
  walk(source);
- const apply=items=>(Array.isArray(items)?items:[]).filter(b=>b&&!denied.has(b.id)&&canAccessBlock(b,context)).map(b=>{
+ const apply=items=>(Array.isArray(items)?items:[]).filter(b=>b&&!denied.has(String(b.id))&&canAccessBlock(b,context)).map(b=>{
   const next={...b};
   if(Array.isArray(b.columns))next.columns=b.columns.map(apply);
   return next;

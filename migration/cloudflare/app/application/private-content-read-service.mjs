@@ -7,7 +7,7 @@ import {createCanonicalPrivateLoaders}
 import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslation,resolvePageTranslation}
   from '../domain/editor-localization.mjs';
 import {canAccessBlock} from '../domain/member-access.mjs';
-import {allowedPublicLink} from '../domain/editor-public-projection-security.mjs';
+import {allowedPublicLink,inheritBlockPolicies} from '../domain/editor-public-projection-security.mjs';
 import {isPrivateMediaReference}
   from '../security/public-media-boundary.mjs';
 
@@ -103,7 +103,11 @@ async function pageView(page,loaders,languageId,context={}) {
   // Until managed page-to-page links have an authorization-aware resolver,
   // do not disclose ANY managed page or space ID through editorial URLs.
   const blockedIds=await loaders.blockedLinkIds();
-  const blocks=await Promise.all(source.blocks.map(b=>safeBlock(b,page.id,loaders,blockedIds,0,context)));
+  // Private translations retain historical restrictions from their canonical blocks,
+  // exactly as public translations do during the transition to page-level access.
+  const allowed=selected.languageId===(page.sourceLanguageId||'fr')
+    ? source.blocks : inheritBlockPolicies(source.blocks,page.blocks,context);
+  const blocks=await Promise.all(allowed.map(b=>safeBlock(b,page.id,loaders,blockedIds,0,context)));
   return {id:page.id,celebrationId:page.celebrationId,
     ...(page.spaceId?{spaceId:page.spaceId}:{}),
     name:typeof source.name==='string'?source.name.slice(0,200):

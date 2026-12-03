@@ -84,7 +84,7 @@ export function createEditorD1Session({origin,fetchImpl=globalThis.fetch,cryptoI
   return {login,loginWithEditorPin,logout,connected,transport,privateTransport};
 }
 
-export function mountRealEditorMemberSpaces(root,{celebrations,currentCelebrationId,styleNonce,css='',origin=location.origin,onEditPage,onSessionChange=()=>{},onCategories=()=>{}}={}){
+export function mountRealEditorMemberSpaces(root,{celebrations,currentCelebrationId,styleNonce,css='',origin=location.origin,onEditPage,onSessionChange=()=>{}}={}){
   const doc=root.ownerDocument,node=(tag,text)=>{const x=doc.createElement(tag);if(text!==undefined)x.textContent=text;return x;};
   const shell=node('section'),style=node('style');if(styleNonce)style.nonce=styleNonce;style.textContent=css;
   const officialEditor=['ronde-des-archanges-universelle.eu',
@@ -126,7 +126,7 @@ export function mountRealEditorMemberSpaces(root,{celebrations,currentCelebratio
   };
   const memberTransport=command=>sendWithRenewal(session.transport,command);
   const privateTransport=command=>sendWithRenewal(session.privateTransport,command);
-  mounted=mountExistingEditorMemberSpaces(body,{transport:memberTransport,privateTransport,isConnected:session.connected,celebrations,currentCelebrationId,styleNonce,onEditPage,onCategories});
+  mounted=mountExistingEditorMemberSpaces(body,{transport:memberTransport,privateTransport,isConnected:session.connected,celebrations,currentCelebrationId,onEditPage});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy)return;
     busy=true;login.disabled=true;status.textContent='Connexion en cours…';
@@ -151,5 +151,7 @@ export function mountRealEditorMemberSpaces(root,{celebrations,currentCelebratio
   });
   const readContent=async()=>{const r=await privateTransport({method:'GET',celebration:String(currentCelebrationId)});if(!r.ok)throw Error(r.error);return r};
   const commandContent=async(action,fields={})=>{const current=await readContent();const r=await privateTransport({method:'POST',action,celebration:String(currentCelebrationId),expectedRevision:current.revision,...fields});if(!r.ok)throw Error(r.error);return r};
-  return {duplicateVersion:(...args)=>mounted.duplicateVersion(...args),duplicateCelebrationVersion:(...args)=>mounted.duplicateCelebrationVersion(...args),openVersion:(...args)=>mounted.openVersion(...args),readContent,commandContent,categories:async()=>{const r=await memberTransport({method:'GET',action:'snapshot',limit:1});if(!r.ok)throw Error(r.error);return (r.data??r).types;},get changed(){return mounted.changed;},getDraft:()=>mounted.getDraft(),showMembers:()=>mounted.showMembers(),showCategories:()=>mounted.showCategories(),showSpaces:()=>mounted.showSpaces()};
+  return {openVersion:(...args)=>mounted.openVersion(...args),readContent,commandContent,
+    get changed(){return mounted.changed;},getDraft:()=>mounted.getDraft(),
+    showMembers:()=>mounted.showMembers(),showSpaces:()=>mounted.showSpaces()};
 }

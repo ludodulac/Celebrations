@@ -1,9 +1,6 @@
 // One directory, using the existing authenticated, audited server commands.
 import {adminDialog} from './admin-dialog.mjs';
-export function categoryAbbreviation(name){
- return String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-zA-Z0-9]+/).filter(Boolean).map(word=>word[0]).join('').toUpperCase().slice(0,16);
-}
-export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebrations=[],onCategories=()=>{}}={}){
+export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
  const doc=root.ownerDocument;
  const n=(tag,text)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;return e};
  const b=(text,action)=>{const e=n('button',text);e.type='button';e.className='btn';e.onclick=action;return e};
@@ -12,7 +9,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  const select=(items,value='')=>{const e=n('select');for(const [id,name]of items){const o=n('option',name);o.value=id;e.append(o)}e.value=value;return e};
  const names=[...new Map(celebrations.filter(c=>/^\d+$/.test(String(c.id))).map(c=>[String(c.id),c.title||[c.archangel,c.year].filter(Boolean).join(' ')])).entries()];
  const celebrationName=id=>names.find(x=>x[0]===String(id))?.[1]||'Célébration archivée';
- let types=[],members=[],selected='',search='',celebrationId='',cursor='',cursors=[],next=null,busy=false,destroyed=false,epoch=0;
+ let members=[],search='',celebrationId='',cursor='',cursors=[],next=null,busy=false,destroyed=false,epoch=0;
  const demoHost=globalThis.location?.hostname==='celebrations-m016-admin-preprod.rondes.workers.dev';
  let demoMembers=[],demoLoaded=false;
  const shell=n('section');shell.className='member-directory-009b';
@@ -20,7 +17,6 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  const people=n('section');people.className='m019-people';
  shell.append(status,people);root.replaceChildren(shell);
  const call=async command=>{const r=await transport(command);if(!r?.ok)throw Object.assign(Error(r?.error||'Enregistrement impossible. Réessayez.'),{status:r?.status});return r.data??r.result??r};
- const activeTypes=()=>types.filter(t=>!t.disabled).map(t=>[t.id,t.name]);
  async function run(action,message='Enregistré.'){
   if(busy)return;busy=true;shell.inert=true;shell.setAttribute('aria-busy','true');status.textContent='Enregistrement…';
   try{await action();await reload();status.textContent=message}catch(e){status.textContent=e.message}finally{busy=false;shell.inert=false;shell.removeAttribute('aria-busy')}
@@ -29,7 +25,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   const attempt=++epoch;
   const data=await call({method:'GET',action:'snapshot',search,cursor,celebrationId,limit:50,sort:'name'});
   if(destroyed||attempt!==epoch)return;
-  types=data.types;members=data.members;next=data.nextCursor;onCategories(types);
+  members=data.members;next=data.nextCursor;
   renderPeople();
   if(demoHost&&!demoLoaded){demoLoaded=true;void loadDemoMembers();}
  }
@@ -45,8 +41,6 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   const form=n('form');form.className='m019-member-form m021-demo-form';
   const given=input('text','Marie'),family=input('text','Test');
   given.required=family.required=true;
-  const type=select([['','Choisir une catégorie'],...activeTypes()]);
-  type.required=true;
   const celebrations=n('fieldset');celebrations.append(n('legend','Célébrations accessibles'));
   const checks=[];
   for(const [id,title] of names){
@@ -56,12 +50,12 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   if(checks.length)checks[0].checked=true;
   const add=b('Créer ce compte fictif');add.type='submit';
   form.append(label('Prénom fictif',given),label('Nom fictif',family),
-   label('Catégorie',type),celebrations,add);
+   celebrations,add);
   form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;
    const celebrationIds=checks.filter(c=>c.checked).map(c=>c.value);
    if(!celebrationIds.length){status.textContent='Choisissez au moins une célébration.';return;}
    void run(()=>call({method:'POST',action:'m021_demo_create',givenName:given.value,
-    familyName:family.value,typeId:type.value,celebrationIds}),
+    familyName:family.value,celebrationIds}),
     'Compte fictif créé. Connectez-vous avec son e-mail et « poule ».').then(loadDemoMembers);
   };
   const list=n('div');list.className='m021-demo-list';
@@ -108,8 +102,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
    if(!given.value.trim()||!family.value.trim()){status.textContent='Renseignez le prénom et le nom.';return;}
    void run(async()=>{
     const command={method:'POST',action:'create_person',givenName:given.value.trim(),familyName:family.value.trim(),email:email.value.trim(),displayName:'',typeIds:[],celebrationId:celebration.value};
-    let result;
-    try{result=await call(command)}catch(error){
+    try{await call(command)}catch(error){
       if(error.status&&error.status<500||/e-mail existe déjà/.test(error.message))throw error;
       // Lost server responses must never create duplicate people.
       const check=await call({method:'GET',action:'snapshot',search:command.email,limit:50});
@@ -117,11 +110,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
       if(!member)throw error;
       const detail=await call({method:'GET',action:'person_detail',personId:member.id});
       if(detail.person.givenName!==command.givenName||detail.person.familyName!==command.familyName||
-        !detail.celebrations.some(c=>String(c.celebrationId)===command.celebrationId)||
-        !command.typeIds.every(id=>detail.types.some(t=>t.typeId===id)))throw error;
-      result={result:member};
+        !detail.celebrations.some(c=>String(c.celebrationId)===command.celebrationId))throw error;
     }
-    selected=result.result?.id||'';search='';cursor='';cursors=[];
+    search='';cursor='';cursors=[];
     celebrationId=celebration.value;
    },'Membre enregistré et inscrit.');
   };
@@ -246,7 +237,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   }
   for(const link of data.celebrations){const row=n('p',celebrationName(link.celebrationId));row.append(b('Retirer l’inscription',async()=>{
    if(!await adminDialog(doc,{title:'Retirer l’inscription',message:'Ce membre perdra l’accès à '+celebrationName(link.celebrationId)+'.',confirm:'Retirer'}))return;
-   await run(()=>call({method:'POST',action:'remove_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:link.celebrationId}),'Inscription retirée. L’accès est révoqué.');await showAssignments(id);
+   await run(()=>call({method:'POST',action:'remove_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:link.celebrationId}),'Inscription retirée pour cette célébration.');await showAssignments(id);
   }));card.append(row)}
   const available=names.filter(([cid])=>!data.celebrations.some(l=>String(l.celebrationId)===cid));
   if(available.length){const addForm=n('form'),target=select(available),add=b('Ajouter une inscription');add.type='submit';addForm.append(label('Célébration',target),add);addForm.onsubmit=e=>{e.preventDefault();void run(()=>call({method:'POST',action:'add_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:target.value}),'Inscription ajoutée.').then(()=>showAssignments(id))};card.append(addForm)}

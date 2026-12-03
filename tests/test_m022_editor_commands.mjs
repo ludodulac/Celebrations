@@ -69,14 +69,13 @@ test('member access auto-saves securely with explicit broadening consent',()=>{
  assert.doesNotMatch(chunk,/Enregistrer l’accès/);
  assert.match(chunk,/restore\(\);/);
 });
-test('one celebration-only popup selects category and language, creates draft-only versions',()=>{
- assert.match(client,/await memberPanel\.duplicateCelebrationVersion\(pages,celebrationLabel\(entry\)\)/);
- assert.doesNotMatch(client,/Que souhaitez-vous dupliquer \?/);
- assert.match(members,/async function duplicateWholeCelebrationVersion\(/);
- assert.match(members,/name:'category',label:'Catégorie'/);
- assert.match(members,/name:'language',label:'Langue'/);
- assert.match(members,/const conflicts=source\.filter/);
- assert.match(members,/const result=await mutate\('save',\{spaces\}\)/);
- assert.doesNotMatch(members.slice(members.indexOf('async function duplicateWholeCelebrationVersion('),members.indexOf('function renderSpaces(')),/memberPanel\.commandContent|invitation_bindings|DELETE FROM/);
- assert.match(adapter,/duplicateCelebrationVersion:\(\.\.\.args\)=>mounted\.duplicateCelebrationVersion\(\.\.\.args\)/);
+test('one celebration-only popup selects only public/enrolled access and language',()=>{
+ const dialogue=client.slice(client.indexOf('async function duplicateChoice('),client.indexOf('function accessControls('));
+ assert.match(dialogue,/PUBLIC/);
+ assert.match(dialogue,/ALL_PRIVATE_TYPES/);
+ assert.match(dialogue,/languageId/);
+ assert.match(dialogue,/memberPanel\.commandContent\('duplicate-version'/);
+ assert.doesNotMatch(dialogue,/CATEGORY:|SELECTED_TYPES|memberPanel\.categories/);
+ assert.doesNotMatch(members,/name:'category',label:'Catégorie'|duplicateWholeCelebrationVersion/);
+ assert.doesNotMatch(adapter,/showCategories|duplicateCelebrationVersion/);
 });

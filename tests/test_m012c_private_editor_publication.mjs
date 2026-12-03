@@ -189,16 +189,16 @@ test('M030: legacy cross-celebration duplication is refused; private releases an
   assert.equal((await f.member('invented-copy')).status,404,'No phantom duplicate becomes readable');
  }finally{f.close()}
 });
-test('M030 M06: without active categories, even another public language is blocked without writes',async()=>{
+test('Public and private versions can be prepared without any active member category',async()=>{
  const f=await fixture();try{
   f.db.prepare('UPDATE celebrations_directory_member_types SET disabled=1').run();
-  const before=structuredClone(f.state),writes=f.writes;
-  const result=await f.send({action:'duplicate-version',name:'Gabriel English',
-   scope:'PUBLIC',categoryId:'',languageId:'en'});
-  assert.equal(result.status,409,JSON.stringify(result));
-  assert.match(result.error,/catégorie/i);
-  assert.equal(f.writes,writes);
-  assert.deepEqual(f.state,before);
+  const published=structuredClone(f.state.published);
+  for(const [scope,languageId] of [['PUBLIC','en'],['ALL_PRIVATE_TYPES','es']]){
+   const result=await f.send({action:'duplicate-version',name:'Gabriel '+languageId,scope,languageId});
+   assert.equal(result.status,200,JSON.stringify(result));
+   assert.equal(result.createdVersion.key,scope+'|'+languageId);
+  }
+  assert.deepEqual(f.state.published,published);
   assert.equal(f.db.prepare('SELECT count(*) AS n FROM celebrations_celebrations').get().n,2);
  }finally{f.close()}
 });
@@ -224,29 +224,14 @@ test('M030 M06: public English variant stays inside one celebration, draft-only,
   assert.deepEqual(f.state,latest);
  }finally{f.close()}
 });
-test('M030 M06: real category + Spanish creates private draft only, never an enrollment or private release',async()=>{
+test('A legacy category cannot be used to create a new version, with no writes',async()=>{
  const f=await fixture();try{
-  const before=f.db.prepare(
-   'SELECT count(*) AS n FROM celebrations_directory_private_space_enrollments').get().n;
+  const before=structuredClone(f.state),writes=f.writes;
   const result=await f.send({action:'duplicate-version',name:'Gabriel — Chant espagnol',
    scope:'SELECTED_TYPES',categoryId:TYPE,languageId:'es'});
-  assert.equal(result.status,200,JSON.stringify(result));
-  assert.equal(result.createdVersion.key,'category:'+TYPE+'|es');
-  assert.equal(result.createdVersion.visibility,'draft');
-  const draft=f.state.drafts['41'];
-  const created=draft.spaces.find(v=>v.name==='Gabriel — Chant espagnol');
-  assert.ok(created,'Private draft remains inside the existing celebration');
-  assert.equal(created.visibility,'PRIVATE');
-  assert.equal(created.accessPolicy.mode,'SELECTED_TYPES');
-  assert.deepEqual(created.accessPolicy.typeIds,[TYPE]);
-  assert.ok(created.pages.every(page=>page.publicationStatus==='draft'));
-  assert.equal(f.state.published?.privateSpaceReleases?.[created.id],undefined);
-  assert.equal(f.db.prepare(
-   'SELECT count(*) AS n FROM celebrations_directory_private_space_enrollments').get().n,before);
-  assert.equal(f.db.prepare('SELECT count(*) AS n FROM celebrations_celebrations').get().n,2);
-  const blocked=await f.send({action:'duplicate-version',name:'Gabriel — Copie espagnol',
-   scope:'SELECTED_TYPES',categoryId:TYPE,languageId:'es'});
-  assert.equal(blocked.status,409,'Same category + language is unique');
+  assert.equal(result.status,409,JSON.stringify(result));
+  assert.equal(f.writes,writes);
+  assert.deepEqual(f.state,before);
  }finally{f.close()}
 });
 test('M012C: public spaces persist as M005 records, but never leak through the old public projection',async()=>{
@@ -334,15 +319,22 @@ test('M030 one planned yearly slot has one unique D1 identity and NO obligatory 
  }finally{f.close()}
 });
 
-test('M020-B moving a category/language variant is atomic, revokes releases, rejects collision and stale edits',async()=>{
+test('M020-B changing language preserves page and legacy access and is atomic, revokes releases, rejects collision and stale edits',async()=>{
  const f=await fixture();try{
   f.state.localization={registry:{version:1,defaultLanguageId:'fr',languages:[{id:'fr',name:'Français',flag:'',active:true},{id:'en',name:'Anglais',flag:'',active:true}]},pages:{}};
   const ids=await f.create();
   await f.publish('space',ids.sid);await f.publish('page',ids.pid,ids.sid);
   const oldRevision=f.state.version;
-  const move={action:'change-version',spaceId:ids.sid,pageId:ids.pid,languageId:'fr',targetLanguageId:'en',typeIds:[]};
+  const oldSpace=structuredClone(f.state.drafts['41'].spaces.find(s=>s.id===ids.sid));
+  const move={action:'change-version',spaceId:ids.sid,pageId:ids.pid,languageId:'fr',targetLanguageId:'en'};
+  const before=structuredClone(f.state);
+  assert.equal((await f.send({...move,typeIds:[]})).status,400);
+  assert.deepEqual(f.state,before);
   const result=await f.send(move);assert.equal(result.status,200,JSON.stringify(result));
-  const moved=f.state.drafts['41'].spaces.find(s=>s.accessPolicy.mode==='PUBLIC');
+  const moved=f.state.drafts['41'].spaces.find(s=>s.id===ids.sid);
+  assert.deepEqual(moved.accessPolicy,oldSpace.accessPolicy);
+  assert.equal(moved.pages[0].id,ids.pid);
+  assert.deepEqual(moved.pages[0].accessPolicy,oldSpace.pages[0].accessPolicy);
   assert.equal(moved.pages[0].translations.en.blocks[0].text,'PRIVATE_SECRET');
   assert.equal(f.state.published.privatePageReleases[ids.pid],undefined);
   assert.equal((await f.member(ids.pid)).status,404);
@@ -382,18 +374,17 @@ test('M030 one celebration has public EN plus private FR/EN versions, never new 
   assert.equal((await f.send({...en,name:'Different English'})).status,409,
    'Same audience/language is reserved even when name differs');
   const fr={action:'duplicate-version',name:'Gabriel — chant français',
-   scope:'SELECTED_TYPES',categoryId:TYPE,languageId:'fr'};
+   scope:'ALL_PRIVATE_TYPES',languageId:'fr'};
   const b=await f.send(fr);assert.equal(b.status,200,JSON.stringify(b));
-  assert.equal(b.createdVersion.key,'category:'+TYPE+'|fr');
+  assert.equal(b.createdVersion.key,'ALL_PRIVATE_TYPES|fr');
   assert.equal(f.state.drafts['41'].spaces.length,1);
   const privateSpace=f.state.drafts['41'].spaces[0];
-  assert.equal(privateSpace.accessPolicy.mode,'SELECTED_TYPES');
-  assert.deepEqual(privateSpace.accessPolicy.typeIds,[TYPE]);
+  assert.deepEqual(privateSpace.accessPolicy,{mode:'ALL_PRIVATE_TYPES'});
   assert.equal(privateSpace.pages[0].publicationStatus,'draft');
   assert.equal((await f.send({...fr,name:'Second chant français'})).status,409);
   const enPrivate=await f.send({...fr,name:'Gabriel — chant English',languageId:'en'});
   assert.equal(enPrivate.status,200,JSON.stringify(enPrivate));
-  assert.equal(f.state.drafts['41'].spaces.length,1,'Reuse canonical category space');
+  assert.equal(f.state.drafts['41'].spaces.length,1,'Reuse the enrolled-only space');
   assert.ok(f.state.drafts['41'].spaces[0].pages[0].translations.en);
   assert.equal(f.db.prepare('SELECT count(*) n FROM celebrations_celebrations').get().n,beforeIds);
   assert.equal(f.db.prepare('SELECT count(*) n FROM celebrations_directory_person_celebrations WHERE celebration_id=41').get().n,1);

@@ -2,12 +2,12 @@
 // Space preparation uses M005 inside a disposable editor draft; no new dashboard,
 // storage API, private routes, publication, migrations or real member fixtures.
 import {adminDialog} from './admin-dialog.mjs';
-import {mountMemberDirectoryAdmin,categoryAbbreviation} from './member-directory-admin-integration.mjs';
+import {mountMemberDirectoryAdmin} from './member-directory-admin-integration.mjs';
 import {createSpacesDraftWorkspace} from './editor-spaces-draft.mjs';
 import {ACCESS_MODES,SPACE_VISIBILITIES} from '../domain/member-access.mjs';
 
 export function mountExistingEditorMemberSpaces(root,{
-  transport,privateTransport,isConnected=()=>false,celebrations=[],currentCelebrationId=null,allocateId,styleNonce,canDuplicate=()=>true,onEditPage,onCategories=()=>{}
+  transport,privateTransport,isConnected=()=>false,celebrations=[],currentCelebrationId=null,allocateId,onEditPage
 }={}) {
   if(!root?.ownerDocument||typeof root.replaceChildren!=='function' ||
      typeof transport!=='function')throw new TypeError('Existing editor root and admin transport required');
@@ -32,107 +32,7 @@ export function mountExistingEditorMemberSpaces(root,{
   let workspace=newWorkspace(canonical?catalogue:celebrations);
   let snapshot=null,busy=false,needsReload=false,epoch=0;
   const ready=()=>canonical&&isConnected()&&snapshot!==null&&!needsReload&&!busy;
-  let celebrationId=selected(),memberMount=null,destroyed=false,memberTypes=[];
-  const activeTypes=()=>memberTypes.filter(t=>t.disabled!==true&&t.disabled!==1);
-  function accessChoice(policy,visibility){
-    if(visibility===SPACE_VISIBILITIES.PUBLIC)return 'PUBLIC';
-    if(policy?.mode===ACCESS_MODES.SELECTED_TYPES)
-      return policy.typeIds?.length===1?'CATEGORY:'+policy.typeIds[0]:'MULTI';
-    return 'REGISTERED';
-  }
-  function pagePolicyChoice(policy){
-    if(policy?.mode===ACCESS_MODES.SELECTED_TYPES)
-      return policy.typeIds?.length===1?'CATEGORY:'+policy.typeIds[0]:'MULTI';
-    return policy?.mode===ACCESS_MODES.ALL_PRIVATE_TYPES?'REGISTERED':'PUBLIC';
-  }
-  function selectedTypeIds(choices,previous){
-    const ids=[...new Set(choices??previous?.typeIds??[])];
-    if(!ids.length)throw Error('Sélectionnez au moins une catégorie');
-    if(ids.some(id=>!activeTypes().some(type=>type.id===id)&&!(previous?.typeIds||[]).includes(id)))
-      throw Error('Catégorie inconnue ou désactivée');
-    return ids;
-  }
-  function categoryChecks(previous){
-    const area=node('fieldset');area.className='member-spaces-category-checks';
-    area.append(node('legend','Catégories sélectionnées (choix multiples)'));
-    const selected=new Set(previous?.typeIds||[]),inputs=[];
-    for(const type of memberTypes){
-      const entry=node('label'),check=node('input');
-      check.type='checkbox';check.value=type.id;check.checked=selected.has(type.id);
-      check.disabled=type.disabled===true||type.disabled===1;
-      entry.append(check,doc.createTextNode(' '+type.name+(check.disabled?' (désactivée)':'')));
-      area.append(entry);inputs.push(check);
-    }
-    return {area,
-      selected:()=>inputs.filter(x=>x.checked).map(x=>x.value),
-      attach:select=>{
-        const toggle=()=>{area.hidden=select.value!=='MULTI';};
-        select.addEventListener('change',toggle);toggle();
-      }};
-  }
-  function pagePolicyFromChoice(value,previous,choices){
-    if(value==='PUBLIC')return {mode:ACCESS_MODES.PUBLIC};
-    if(value==='REGISTERED')return {mode:ACCESS_MODES.ALL_PRIVATE_TYPES};
-    if(value==='MULTI')
-      return {mode:ACCESS_MODES.SELECTED_TYPES,typeIds:selectedTypeIds(choices,previous)};
-    if(value.startsWith('CATEGORY:')){
-      const typeId=value.slice(9);
-      if(!activeTypes().some(t=>t.id===typeId))throw Error('Catégorie inconnue');
-      return {mode:ACCESS_MODES.SELECTED_TYPES,typeIds:[typeId]};
-    }
-    throw Error('Visibilité inconnue');
-  }
-  function pagePolicyOptions(previous){
-    const select=node('select'),current=pagePolicyChoice(previous);
-    const options=[['PUBLIC','Public'],['REGISTERED','Privé — Tous les inscrits']];
-    options.push(['MULTI','Privé — catégories sélectionnées']);
-    if(current.startsWith('CATEGORY:')&&!activeTypes().some(t=>t.id===current.slice(9)))
-      options.push([current,'Privé — catégorie existante conservée']);
-    options.push(...activeTypes().map(t=>['CATEGORY:'+t.id,'Privé — '+t.name]));
-    for(const [key,title] of options){
-      const option=node('option',title);option.value=key;option.selected=key===current;select.append(option);
-    }
-    return select;
-  }
-  function accessPolicyFromChoice(value,previous,choices){
-    if(value==='MULTI')
-      return {visibility:SPACE_VISIBILITIES.PRIVATE,
-        mode:ACCESS_MODES.SELECTED_TYPES,typeIds:selectedTypeIds(choices,previous)};
-
-    if(value==='PUBLIC')return {visibility:SPACE_VISIBILITIES.PUBLIC,
-      mode:ACCESS_MODES.PUBLIC,typeIds:[]};
-    if(value==='REGISTERED')return {visibility:SPACE_VISIBILITIES.PRIVATE,
-      mode:ACCESS_MODES.PUBLIC,typeIds:[]};
-    if(value.startsWith('CATEGORY:')){
-      const typeId=value.slice(9);
-      if(!activeTypes().some(t=>t.id===typeId))throw Error('Catégorie inconnue');
-      return {visibility:SPACE_VISIBILITIES.PRIVATE,
-        mode:ACCESS_MODES.SELECTED_TYPES,typeIds:[typeId]};
-    }
-    throw Error('Visibilité inconnue');
-  }
-  function accessOptions({policy,visibility}){
-    const select=node('select');
-    const value=accessChoice(policy,visibility);
-    const options=[['PUBLIC','Public'],['REGISTERED','Privé — Tous les inscrits']];
-    options.push(['MULTI','Privé — catégories sélectionnées']);
-    if(value.startsWith('CATEGORY:')&&!activeTypes().some(t=>t.id===value.slice(9)))
-      options.push([value,'Privé — catégorie existante conservée']);
-    options.push(...activeTypes().map(t=>['CATEGORY:'+t.id,'Privé — '+t.name]));
-    for(const [key,title] of options){
-      const option=node('option',title);option.value=key;option.selected=key===value;
-      select.append(option);
-    }
-    return select;
-  }
-  async function reloadCategoryNames(){
-    if(!isConnected())return;
-    const raw=await transport({method:'GET',action:'snapshot',limit:1});
-    if(!raw?.ok)throw Error(raw?.error||'Catégories indisponibles');
-    const loaded=raw.data??raw.result??raw;
-    if(!Array.isArray(loaded.types))throw Error('Types non confirmés');
-    memberTypes=loaded.types;
-  }
+  let celebrationId=selected(),memberMount=null,destroyed=false;
   const container=node('section');container.className='admin-member-spaces-011c';
   const header=node('div');header.className='admin-view-head';
   header.append(node('h1','Membres'));
@@ -150,11 +50,11 @@ export function mountExistingEditorMemberSpaces(root,{
   const spaces=node('section');spaces.id='member-spaces-workspace';spaces.hidden=true;
   container.append(header,tabs,warning,directory,spaces);
   root.replaceChildren(container);
-  // Mount only once: the existing M007-B component owns type/member changes.
+  // Mount only once: the existing M007-B component owns member and enrollment changes.
   function refreshMembers(){
     if(destroyed)return;
     memberMount?.destroy();
-    memberMount=mountMemberDirectoryAdmin(directory,{transport,styleNonce,celebrations,onCategories});
+    memberMount=mountMemberDirectoryAdmin(directory,{transport,celebrations});
   }
   refreshMembers();
   function activate(showSpaces) {
@@ -167,8 +67,6 @@ export function mountExistingEditorMemberSpaces(root,{
     if(showSpaces){
       renderSpaces();
       if(canonical&&isConnected()){
-        void reloadCategoryNames().then(()=>{if(!destroyed&&!spaces.hidden)renderSpaces();})
-          .catch(e=>{if(!destroyed&&!spaces.hidden)renderSpaces('Catégories : '+e.message)});
         if(!snapshot&&!busy&&!needsReload)void loadCanonical();
       }
     }
@@ -286,116 +184,50 @@ export function mountExistingEditorMemberSpaces(root,{
     if(!spaces.hidden){renderSpaces();if(active)void loadCanonical();}
     else spaces.replaceChildren();
   }
-  async function createVersion(source=null,sourceLanguage='fr',categoryId='',pageTitle=''){
+  async function createVersion(source=null,sourceLanguage='fr',sourceSpace=null){
     if(!ready())return;
     const languages=snapshot.languageRegistry.languages;
-    const fields=[{name:'title',label:'Titre de la page',value:source?.name||pageTitle,required:true,maxLength:160},
-      {name:'category',label:'Catégorie',value:categoryId,options:[['','Tous les inscrits'],...activeTypes().map(t=>[t.id,t.name])]},
+    const fields=[{name:'title',label:'Titre de la page',value:source?.name||'',required:true,maxLength:160},
       {name:'language',label:'Langue',options:languages.map(l=>[l.id,l.name]),value:sourceLanguage}];
     if(source){
-      const options=[];
-      for(const s of workspace.spaces(celebrationId))for(const p of s.pages){
-        options.push([p.id+'|fr',s.name+' — '+p.name+' — Français']);
-        for(const [id,version]of Object.entries(p.translations||{}))options.push([p.id+'|'+id,s.name+' — '+version.name+' — '+(languages.find(l=>l.id===id)?.name||id)]);
-      }
+      const options=[[source.id+'|fr',source.name+' — Français']];
+      for(const [id,version] of Object.entries(source.translations||{}))
+        options.push([source.id+'|'+id,version.name+' — '+(languages.find(l=>l.id===id)?.name||id)]);
       if(!options.some(o=>o[0]===source.id+'|'+sourceLanguage))options.unshift([source.id+'|'+sourceLanguage,source.name+' — version ouverte']);
       fields.unshift({name:'source',label:'Version à copier',value:source.id+'|'+sourceLanguage,options});
     }
     const answer=await adminDialog(doc,{title:source?'Dupliquer en brouillon':'Ajouter une version',fields,confirm:'Créer le brouillon'});
     if(!answer)return;
     try{
-      let target=workspace.spaces(celebrationId).find(s=>
-        answer.category?s.accessPolicy.mode===ACCESS_MODES.SELECTED_TYPES&&s.accessPolicy.typeIds?.length===1&&s.accessPolicy.typeIds[0]===answer.category:
-        s.visibility===SPACE_VISIBILITIES.PRIVATE&&s.accessPolicy.mode===ACCESS_MODES.PUBLIC);
+      // A copy must keep the original space and page restrictions.
+      const draft=newWorkspace(workspace.list());
+      let target=sourceSpace&&draft.spaces(celebrationId).find(s=>s.id===sourceSpace.id);
+      if(source&&!target)throw Error('La version source a changé. Rechargez avant de réessayer.');
+      const enrolledSpace=s=>s.visibility===SPACE_VISIBILITIES.PRIVATE&&
+        s.accessScope==='CELEBRATION'&&s.accessPolicy.mode===ACCESS_MODES.ALL_PRIVATE_TYPES;
+      if(!target)target=draft.spaces(celebrationId).find(enrolledSpace);
       if(!target){
-        workspace.addSpace(celebrationId,{name:activeTypes().find(t=>t.id===answer.category)?.name||'Tous les inscrits',
-          visibility:SPACE_VISIBILITIES.PRIVATE,mode:answer.category?ACCESS_MODES.SELECTED_TYPES:ACCESS_MODES.PUBLIC,
-          typeIds:answer.category?[answer.category]:[],accessScope:'CELEBRATION'});
-        target=workspace.spaces(celebrationId).at(-1);
+        const id=draft.addSpace(celebrationId,{name:'Tous les inscrits',visibility:SPACE_VISIBILITIES.PRIVATE,
+          mode:ACCESS_MODES.ALL_PRIVATE_TYPES,accessScope:'CELEBRATION'});
+        target=draft.getSpace(celebrationId,id);
       }
-      // Copies contain content only. Category is the administrator's explicit
-      // target selection; people, enrollment and release ledgers are untouched.
-      let content;
-      if(answer.source){const [pid,lang]=answer.source.split('|');const page=workspace.spaces(celebrationId).flatMap(s=>s.pages).find(p=>p.id===pid)||source;content=lang==='fr'?page:page?.translations?.[lang];}
-      const next=workspace.spaces(celebrationId);
+      const [,sourceLang]=answer.source?.split('|')||[];
+      const content=sourceLang==='fr'?source:source?.translations?.[sourceLang];
+      const next=draft.spaces(celebrationId);
       const targetSpace=next.find(s=>s.id===target.id);
       let page=targetSpace.pages.find(p=>p.name.trim().toLocaleLowerCase()===answer.title.trim().toLocaleLowerCase());
+      if(page&&source&&page.id!==source.id)throw Error('Choisissez un titre distinct pour conserver les droits de la source.');
       if(page&&(answer.language==='fr'?(page.blocks.length>0||!Object.keys(page.translations||{}).length):page.translations?.[answer.language]))
         throw Error('Cette version existe déjà. Choisissez un autre titre ou une autre langue.');
-      if(!page){page={id:'draft-page:'+crypto.randomUUID(),name:answer.title,group:source?.group||'celebration',...(source?.placement?{placement:source.placement}:{}),blocks:[],accessPolicy:{mode:ACCESS_MODES.PUBLIC}};targetSpace.pages.push(page)}
+      if(!page){page={id:'draft-page:'+crypto.randomUUID(),name:answer.title,group:source?.group||'celebration',...(source?.placement?{placement:source.placement}:{}),blocks:[],accessPolicy:clone(source?.accessPolicy||{mode:ACCESS_MODES.PUBLIC})};targetSpace.pages.push(page)}
       if(answer.language==='fr')page.blocks=clone(content?.blocks||[]);
       else page.translations={...page.translations,[answer.language]:{name:answer.title,blocks:clone(content?.blocks||[])}};
       const result=await mutate('save',{spaces:next});
       if(!result?.ok)return;
-      const saved=snapshot.record.spaces.find(s=>s.name===targetSpace.name)?.pages.find(p=>p.name.trim().toLocaleLowerCase()===answer.title.trim().toLocaleLowerCase());
-      if(saved)openCanonicalPage(snapshot.record.spaces.find(s=>s.pages.some(p=>p.id===saved.id)).id,saved.id,answer.language);
+      const saved=snapshot.record.spaces.find(s=>s.id===(result.idMap?.[targetSpace.id]||targetSpace.id));
+      const savedPage=saved?.pages.find(p=>p.id===(result.idMap?.[page.id]||page.id));
+      if(savedPage)openCanonicalPage(saved.id,savedPage.id,answer.language);
     }catch(e){renderSpaces(e.message)}
-  }
-  // Duplicate the ENTIRE celebration for one category/language, never an
-  // independent celebration and never any member enrollment or permission.
-  // The only dialog asks for its target category and language.
-  async function duplicateWholeCelebrationVersion(sourcePages,celebrationTitle){
-    if(!ready())throw Error('La session des membres est indisponible.');
-    if(!Array.isArray(sourcePages)||!sourcePages.length||sourcePages.length>75)
-      throw Error('Aucune page de célébration à dupliquer.');
-    const activeLanguages=snapshot.languageRegistry.languages;
-    const chosen=await adminDialog(doc,{
-      title:'Nouvelle version de '+String(celebrationTitle||'la célébration').slice(0,100),
-      message:'Choisissez la catégorie et la langue. Une nouvelle version de toutes les pages sera créée en brouillon, sans modifier les autres versions ni les droits des membres. Les traductions absentes seront à rédiger.',
-      fields:[
-        {name:'category',label:'Catégorie',options:[['','Tous les inscrits'],...activeTypes().map(t=>[t.id,t.name])],value:''},
-        {name:'language',label:'Langue',options:activeLanguages.map(l=>[l.id,l.name]),value:'fr'}
-      ],
-      confirm:'Créer la version'
-    });
-    if(!chosen)return null;
-    const language=activeLanguages.find(l=>l.id===chosen.language);
-    if(!language||chosen.category&&!activeTypes().some(t=>t.id===chosen.category))
-      throw Error('Catégorie ou langue non disponible.');
-    const source=sourcePages.map(p=>({
-      name:String(p.name||'').trim().slice(0,160),group:'celebration',
-      blocks:clone(p.blocks||[]),translations:clone(p.translations||{})
-    }));
-    if(source.some(p=>!p.name||!Array.isArray(p.blocks)))
-      throw Error('Une page à copier est invalide.');
-    const targetMatches=s=>chosen.category?
-      s.visibility===SPACE_VISIBILITIES.PRIVATE&&s.accessPolicy.mode===ACCESS_MODES.SELECTED_TYPES&&
-       s.accessPolicy.typeIds?.length===1&&s.accessPolicy.typeIds[0]===chosen.category:
-      s.visibility===SPACE_VISIBILITIES.PRIVATE&&s.accessPolicy.mode===ACCESS_MODES.PUBLIC;
-    let target=workspace.spaces(celebrationId).find(targetMatches);
-    if(!target){
-      workspace.addSpace(celebrationId,{
-        name:activeTypes().find(t=>t.id===chosen.category)?.name||'Tous les inscrits',
-        visibility:SPACE_VISIBILITIES.PRIVATE,mode:chosen.category?ACCESS_MODES.SELECTED_TYPES:ACCESS_MODES.PUBLIC,
-        typeIds:chosen.category?[chosen.category]:[],accessScope:'CELEBRATION'
-      });
-      target=workspace.spaces(celebrationId).find(targetMatches);
-    }
-    if(!target)throw Error('Impossible de créer la catégorie.');
-    const spaces=workspace.spaces(celebrationId);
-    const destination=spaces.find(s=>s.id===target.id);
-    // Preflight ALL pages: never partially replace an existing target version.
-    const conflicts=source.filter(p=>destination.pages.some(existing=>
-      existing.name.trim().toLocaleLowerCase()===p.name.toLocaleLowerCase()&&
-      (language.id==='fr'?(existing.blocks?.length>0||!Object.keys(existing.translations||{}).length):
-       Object.hasOwn(existing.translations||{},language.id))));
-    if(conflicts.length)throw Error('Une version existe déjà pour cette catégorie et cette langue. Aucun contenu n’a été écrasé.');
-    for(const p of source){
-      let existing=destination.pages.find(x=>x.name.trim().toLocaleLowerCase()===p.name.toLocaleLowerCase());
-      if(!existing){
-        existing={id:'draft-page:'+crypto.randomUUID(),name:p.name,group:'celebration',blocks:[],
-          accessPolicy:{mode:ACCESS_MODES.PUBLIC}};
-        destination.pages.push(existing);
-      }
-      if(language.id==='fr')existing.blocks=clone(p.blocks);
-      else existing.translations={...(existing.translations||{}),
-        [language.id]:{name:p.translations[language.id]?.name||p.name,
-          blocks:clone(p.translations[language.id]?.blocks||[])}};
-    }
-    const result=await mutate('save',{spaces});
-    if(!result?.ok)throw Error(result?.error||'Duplication non enregistrée');
-    return {category:activeTypes().find(t=>t.id===chosen.category)?.name||'Tous les inscrits',
-      language:language.name,pages:source.length};
   }
   function renderSpaces(message=''){
     if(destroyed)return;
@@ -421,14 +253,14 @@ export function mountExistingEditorMemberSpaces(root,{
     }
     if(needsReload){const retry=button('Recharger');retry.onclick=()=>void loadCanonical();spaces.append(retry)}
     for(const space of workspace.spaces(celebrationId)){
-      const card=node('section');card.className='card member-spaces-card';card.append(node('h3',space.accessPolicy.typeIds?.map(id=>{const t=memberTypes.find(t=>t.id===id);return t?(t.abbreviation||categoryAbbreviation(t.name)):id}).join(', ')||'Tous les inscrits'));
+      const card=node('section');card.className='card member-spaces-card';card.append(node('h3',space.name));
       for(const page of space.pages){
         const langs=snapshot.languageRegistry.languages.filter(l=>l.id==='fr'?(page.blocks.length>0||!Object.keys(page.translations||{}).length):!!page.translations?.[l.id]);
         for(const lang of langs){
           const released=snapshot.pageReleases.some(p=>p.pageId===page.id);
           const row=node('div');row.className='member-spaces-version';
           const name=lang.id==='fr'?page.name:page.translations[lang.id].name;
-          const adminName=(catalogue.find(c=>String(c.id)===celebrationId)?.title||'Célébration')+' — '+(space.accessPolicy.typeIds?.map(id=>{const t=memberTypes.find(t=>t.id===id);return t?(t.abbreviation||categoryAbbreviation(t.name)):id}).join(', ')||'Tous les inscrits')+' — '+lang.name;
+          const adminName=(catalogue.find(c=>String(c.id)===celebrationId)?.title||'Célébration')+' — '+(space.name)+' — '+lang.name;
           const open=button(adminName+' · '+name+' · '+(released?'Publiée':'Brouillon'));
           open.onclick=()=>openCanonicalPage(space.id,page.id,lang.id);open.disabled=!ready();row.append(open);
 
@@ -442,22 +274,19 @@ export function mountExistingEditorMemberSpaces(root,{
             }
             await mutate('publish',{kind:'page',id:page.id,spaceId:space.id});
           };
-          const duplicate=button('Dupliquer');duplicate.disabled=!ready();duplicate.onclick=()=>void createVersion(page,lang.id);
-          const change=button('Langue / catégorie');change.disabled=!ready();change.onclick=async()=>{
-           const answer=await adminDialog(doc,{title:'Modifier cette version',fields:[{name:'category',label:'Catégorie',value:space.accessPolicy.typeIds?.[0]||'',options:[['','Tous les inscrits'],...activeTypes().map(t=>[t.id,t.name])]},{name:'language',label:'Langue',value:lang.id,options:snapshot.languageRegistry.languages.map(l=>[l.id,l.name])}]});
-           if(!answer)return;
-           const nextCategory=activeTypes().find(t=>t.id===answer.category)?.name||'Tous les inscrits';
-           const nextLanguage=snapshot.languageRegistry.languages.find(l=>l.id===answer.language)?.name;
-           if(!await adminDialog(doc,{title:'Confirmer le changement',message:adminName+' → '+nextCategory+' — '+nextLanguage+'. La version modifiée restera en brouillon.',confirm:'Modifier'}))return;
-           await mutate('change-version',{spaceId:space.id,pageId:page.id,languageId:lang.id,targetLanguageId:answer.language,typeIds:answer.category?[answer.category]:[]});
+          const duplicate=button('Dupliquer');duplicate.disabled=!ready();duplicate.onclick=()=>void createVersion(page,lang.id,space);
+          const change=button('Modifier la langue');change.disabled=!ready();change.onclick=async()=>{
+           const answer=await adminDialog(doc,{title:'Modifier la langue',fields:[{name:'language',label:'Langue',value:lang.id,options:snapshot.languageRegistry.languages.map(l=>[l.id,l.name])}]});
+           if(!answer||answer.language===lang.id)return;
+           if(!await adminDialog(doc,{title:'Confirmer le changement',message:'La version modifiée restera en brouillon. Ses droits d’accès seront conservés.',confirm:'Modifier'}))return;
+           await mutate('change-version',{spaceId:space.id,pageId:page.id,languageId:lang.id,targetLanguageId:answer.language});
           };
           row.append(release,duplicate,change);card.append(row);
         }
       }
       spaces.append(card);
     }
-    for(const type of activeTypes().filter(t=>!workspace.spaces(celebrationId).some(s=>s.accessPolicy.typeIds?.includes(t.id)))){const card=node('section');card.className='card member-spaces-card';const add=button('＋ Ajouter une version');add.disabled=!ready();add.onclick=()=>void createVersion(null,'fr',type.id);card.append(node('h3',type.name+' — '+(type.abbreviation||categoryAbbreviation(type.name))),node('p','Aucune version pour cette catégorie.'),add);spaces.append(card)}
-    if(!workspace.spaces(celebrationId).length)spaces.append(node('p','Aucune version par catégorie. Les pages générales restent dans l’éditeur.'));
+    if(!workspace.spaces(celebrationId).length)spaces.append(node('p','Aucune version privée. Les pages générales restent dans l’éditeur.'));
   }
   activate(false);
   return {
@@ -465,22 +294,11 @@ export function mountExistingEditorMemberSpaces(root,{
     refreshMembers,sessionChanged,
     get changed(){return workspace.changed;},
     showSpaces(){activate(true);},
-    async duplicateVersion(source,languageId='fr'){await reloadCategoryNames();await loadCanonical();await createVersion(source,languageId);},
-    async duplicateCelebrationVersion(pages,title){
-      await reloadCategoryNames();
-      await loadCanonical();
-      return duplicateWholeCelebrationVersion(pages,title);
+    async openVersion(spaceId,pageId,languageId='fr'){
+      directory.hidden=true;spaces.hidden=false;
+      if(await loadCanonical())openCanonicalPage(spaceId,pageId,languageId);
     },
-    async openVersion(typeId,languageId='fr',title=''){
-      directory.hidden=true;spaces.hidden=false;await reloadCategoryNames();await loadCanonical();
-      const space=workspace.spaces(celebrationId).find(s=>typeId?
-        s.accessPolicy.typeIds?.includes(typeId):s.accessPolicy.mode===ACCESS_MODES.PUBLIC);
-      const page=space?.pages.find(p=>p.name===title)||(!title?space?.pages[0]:null);
-      if(page)openCanonicalPage(space.id,page.id,languageId);
-      else await createVersion(null,languageId,typeId,title);
-    },
-    showMembers(){activate(false);container.classList.remove('m019-category-mode');},
-    showCategories(){activate(false);container.classList.add('m019-category-mode');},
+    showMembers(){activate(false);},
     destroy(){destroyed=true;++epoch;memberMount?.destroy();root.replaceChildren();}
   };
 }
