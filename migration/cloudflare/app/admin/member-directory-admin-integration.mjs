@@ -100,15 +100,16 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   heading.append(title,addMember);people.append(heading);
 
   // Creation remains available but never occupies the everyday directory.
-  const form=n('form');form.className='m019-member-form card';form.hidden=true;
+  const form=n('form');form.className='m019-member-form card member-compact-form';form.hidden=true;
   const given=input(),family=input(),email=input('email');
   given.required=family.required=email.required=true;
   const category=n('fieldset');category.append(n('legend','Catégories'));const creationChecks=activeTypes().map(([id,name])=>{const check=input('checkbox');category.append(label(name,check));return [id,check]});
   const celebration=select([['','Choisir une célébration'],...names]);celebration.required=false;
   const save=b('Enregistrer');save.type='submit';save.onclick=()=>{if(!form.reportValidity()){status.textContent='Vérifiez les champs obligatoires.';}};
   form.append(label('Prénom',given),label('Nom',family),label('E-mail',email),
-    category,label('Célébration (facultative)',celebration),save);
+    category,label('Célébration (facultative)',celebration),save,b('Annuler',()=>{++detailEpoch;detailPane.replaceChildren(n('p','Sélectionnez un membre.'));workspace.classList.remove('member-detail-open')}));
   form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())){status.textContent='Adresse e-mail invalide : indiquez une adresse complète.';email.focus();return;}
    if(!given.value.trim()||!family.value.trim()){status.textContent='Renseignez le prénom et le nom.';return;}
    selected='';
    void run(async()=>{
@@ -185,13 +186,11 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     const row=b('',()=>void showAssignments(member.id).catch(e=>status.textContent=e.message));
     row.className='m019-member-row';row.setAttribute('aria-label','Ouvrir la fiche de '+(member.name||member.emailNormalized));
     const identity=n('span');identity.className='m019-member-identity';
-    identity.append(n('strong',member.name||member.emailNormalized),
-      n('small',member.emailNormalized));
+    identity.append(n('strong',member.name||member.emailNormalized));
     row.append(identity);
     const belonging=new Set((memberships||[]).filter(t=>t.memberId===member.id)
       .map(t=>categoryLabels.get(t.typeId)).filter(Boolean));
-    if(belonging.size){const badge=n('small',[...belonging].slice(0,2).join(' · '));
-      badge.className='m019-member-categories';row.append(badge);}
+    if(belonging.size)row.title=[...belonging].join(' · ');
     list.append(row);
   }
   directory.append(list);
@@ -259,7 +258,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     await run(()=>call({method:'POST',action:'revoke_member',personId:id}),'Accès révoqué.');await showAssignments(id);
    }));
   }
-  const form=n('form'),checks=[],enrollments=[];
+  const form=n('form'),checks=[],enrollments=[];form.className='member-compact-form';
   const given=input('text',data.person.givenName),family=input('text',data.person.familyName),email=input('email',data.person.emailNormalized);
   given.required=family.required=email.required=true;
   form.append(label('Prénom',given),label('Nom',family),label('E-mail',email));
@@ -267,7 +266,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   for(const type of types){const check=input('checkbox');check.checked=data.types.some(t=>t.typeId===type.id);check.disabled=!!type.disabled;checks.push([type,check]);typeBox.append(label(type.name+(type.disabled?' (désactivée)':''),check))}
   const celebrationBox=n('fieldset');celebrationBox.append(n('legend','Célébrations'));
   for(const [cid,title] of names){const check=input('checkbox');const before=data.celebrations.some(l=>String(l.celebrationId)===cid);check.checked=before;enrollments.push({cid,check,before});celebrationBox.append(label(title,check))}
-  const save=b('Enregistrer les modifications');save.type='submit';form.append(typeBox,celebrationBox,save);
+  const save=b('Enregistrer les modifications');save.type='submit';const choices=n('div');choices.className='member-choices';choices.append(typeBox,celebrationBox);form.append(choices,save);
   form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;
    void run(async()=>{
     let fresh=data;
@@ -276,7 +275,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     const ids=checks.filter(([,c])=>c.checked).map(([t])=>t.id);
     if(JSON.stringify(ids.slice().sort())!==JSON.stringify(data.types.map(t=>t.typeId).sort()))await mutate({action:'set_person_types',typeIds:ids});
     for(const {cid,check,before} of enrollments)if(check.checked!==before)await mutate({action:check.checked?'add_celebration':'remove_celebration',celebrationId:cid});
-   },'Fiche enregistrée.').then(()=>showAssignments(id));
+   },'Fiche enregistrée.').then(ok=>{if(ok)return showAssignments(id)});
   };card.append(form);
   const claims=await call({method:'GET',action:'pending_claims'});
   for(const claim of claims.filter(c=>c.personId===id)){
