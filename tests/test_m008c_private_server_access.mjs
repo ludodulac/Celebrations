@@ -281,6 +281,8 @@ test('M018-A: no celebration registration denies root and private space before r
     assert.equal(renderer.count(), 0);
     await noLeak(response, 'SECRET');
   }
+  assert.ok(!f.queries.some(q => q.sql.includes('FROM celebrations_directory_person_types')));
+  assert.ok(!f.queries.some(q => q.sql.includes('FROM celebrations_directory_private_space_enrollments')));
   f.state.celebrationEnrolled = true;
   assert.equal((await handlePrivatePage(req(), f.env,
     rendered({...loaders(), pageId: root.id}).options)).status, 200);
