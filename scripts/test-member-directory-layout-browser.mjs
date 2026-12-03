@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {handlePreparationDemo} from '../migration/cloudflare/editor-demo-preparation-page.mjs';
+
+const origin='https://www.ronde-des-archanges-universelle.eu';
+const url=origin+'/__editor/demo-preparation?celebration=102&tab=celebrations';
+const celebrations=['Gabriel','Raphaël','Michaël','Ouriel'].map((archangel,i)=>({id:102+i,archangel,year:'2027',status:'active'}));
+const env={DB:{prepare(sql){return {bind(){return this},async all(){
+ return {results:sql.includes('FROM celebrations_celebrations')?celebrations:[]};
+}};}}};
+const html=await handlePreparationDemo(new Request(url),env);
+assert.equal(html.status,200);
+const markup=await html.text();
+const people=Array.from({length:50},(_,i)=>({id:'person:'+i,givenName:'Camille',familyName:'Essai '+(i+1),
+ name:'Camille Essai '+(i+1),emailNormalized:'personne-'+(i+1)+'@example.invalid',revision:1}));
+const canonical={ok:true,revision:1,record:{pages:[],spaces:[]},pageReleases:[],spaceReleases:[],
+ languageRegistry:{languages:[{id:'fr',name:'Français',active:true}]}};
+const draft={ok:true,revision:1,record:{pages:[]},shared:{pages:[]},plans:[],publishedCelebrationVisibility:{'102':'published'}};
+const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
+ ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
+try{
+ for(const [width,height] of [[1440,900],[1024,690],[390,844]]){
+  const mobile=width<500;
+  const page=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile});
+  page.setDefaultTimeout(7500);
+  const errors=[];const mutations=[];let invited=false;
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',async route=>{
+   const request=route.request(),u=new URL(request.url());
+   if(u.origin!==origin)return route.abort();
+   if(u.pathname==='/__editor/demo-preparation')return route.fulfill({contentType:'text/html',body:markup});
+   if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:true}});
+   if(u.pathname==='/api/admin/editor-session')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
+   if(u.pathname==='/api/admin/private-editor')return route.fulfill({json:canonical});
+   if(u.pathname==='/api/admin/member-directory'){
+    if(request.method()==='POST'){
+     const command=request.postDataJSON();mutations.push(command);
+     if(command.action!=='invite_member')return route.fulfill({status:405,json:{ok:false,error:'Test: unexpected action'}});
+     invited=true;
+     return route.fulfill({json:{ok:true,result:{status:'invited',activationToken:'e'.repeat(64),email:people[0].emailNormalized}}});
+    }
+    const action=u.searchParams.get('action');
+    if(action==='pending_claims')return route.fulfill({json:{ok:true,data:[]}});
+    if(action==='person_detail'){
+     const person=people.find(p=>p.id===u.searchParams.get('personId'));
+     return route.fulfill({json:{ok:true,data:{person,access:{status:invited?'invited':'not_invited'},
+      celebrations:['102','103','104'].map(celebrationId=>({celebrationId}))}}});
+    }
+    const query=u.searchParams.get('search');
+    const pageTwo=u.searchParams.has('cursor');
+    return route.fulfill({json:{ok:true,data:{members:pageTwo?people.slice(-2):query?people.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())):people,
+     nextCursor:!pageTwo&&!query?'page-two':null}}});
+   }
+   if(u.pathname==='/api/editor-open-draft')return route.fulfill({json:draft});
+   return route.fulfill({status:404,body:'test'});
+  });
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await page.locator('[data-tab="members-spaces"]').click();
+  const search=page.getByRole('searchbox',{name:'Rechercher un membre'});
+  const list=page.getByRole('region',{name:'Liste des membres'});
+  const detail=page.getByRole('region',{name:'Fiche membre'});
+  const row=page.getByRole('button',{name:'Ouvrir la fiche de Camille Essai 1',exact:true});
+  await row.waitFor();
+  await page.getByRole('button',{name:'Ajouter un membre'}).click();
+  await detail.getByRole('heading',{name:'Nouveau membre'}).waitFor();
+  if(!mobile)assert.ok(await search.isVisible());
+  if(mobile)assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await detail.getByRole('button',{name:'Annuler'}).click();
+  await row.click();
+  await detail.getByRole('heading',{name:'Camille Essai 1',exact:true}).waitFor();
+  assert.equal(await row.getAttribute('aria-pressed'),'true');
+  assert.equal(await detail.getByRole('button',{name:'Retirer l’inscription'}).count(),3);
+  assert.equal(mutations.length,0);
+  if(!mobile){
+   const left=await list.boundingBox(),right=await detail.boundingBox();
+   assert.ok(left.x+left.width<=right.x&&Math.abs(left.y-right.y)<2,'Two columns start at the same height');
+   assert.ok(right.width>=290,'The member information uses the available width');
+   const controls=[search,list.getByRole('button',{name:'Suivant'}),detail.getByRole('button',{name:'Générer le lien d’activation'}),detail.getByRole('button',{name:'Ajouter une inscription'})];
+   for(const c of controls){const box=await c.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=height,'Key controls stay in the viewport');}
+   const d=await page.evaluate(()=>({pageHeight:document.scrollingElement.scrollHeight,viewport:innerHeight,
+    listScrollable:document.querySelector('.m019-member-list').scrollHeight>document.querySelector('.m019-member-list').clientHeight}));
+   assert.ok(d.pageHeight<=d.viewport+2,'Entire administration does not scroll: '+JSON.stringify(d));
+   assert.ok(d.listScrollable,'Long directories scroll only within the list');
+   await list.getByRole('button',{name:'Suivant'}).click();
+   await list.getByText(/^Page 2/).waitFor();
+   await detail.getByRole('heading',{name:'Camille Essai 1',exact:true}).waitFor();
+   await search.fill('Camille Essai 12');
+   await list.getByRole('button',{name:'Ouvrir la fiche de Camille Essai 12',exact:true}).waitFor();
+   assert.equal(await list.locator('.m019-member-row').count(),1);
+   await detail.getByRole('heading',{name:'Camille Essai 1',exact:true}).waitFor();
+  }
+  await detail.getByRole('button',{name:'Générer le lien d’activation'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Générer le lien',exact:true}).click();
+  const copy=detail.getByRole('button',{name:'Copier le lien'});
+  await copy.waitFor();
+  if(!mobile){const box=await copy.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=height,'Copy is visible without scrolling');}
+  assert.deepEqual(mutations.map(m=>m.action),['invite_member']);
+  assert.deepEqual(errors,[]);
+  console.log(`MEMBER_DIRECTORY_LAYOUT_PASS ${width}x${height}`);
+  await page.close();
+ }
+}finally{await browser.close();}
