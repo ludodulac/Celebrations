@@ -1,0 +1,77 @@
+name: Célébrations — éditeur unifié
+on:
+  push:
+    branches: [fix/celebration-enrollment-only]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: celebrations-unified-editor-code-release
+  cancel-in-progress: false
+jobs:
+  publish-code-only:
+    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[UNIFIED_EDITOR_PROD_20261203]')
+    runs-on: ubuntu-24.04
+    environment: celebrations-staging
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CELEBRATIONS_STAGING_CF_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CELEBRATIONS_STAGING_CF_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Confirm the approved source and verify the current version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 36); do
+            state=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47151290389 --jq .status)
+            if test "$state" = completed; then break; fi
+            sleep 5
+          done
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47151290389 --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47151290389 --jq .head_sha)" = 259eb677fb4373abdd7a82430bcd3745cca77c95
+          git merge-base --is-ancestor 259eb677fb4373abdd7a82430bcd3745cca77c95 HEAD
+          git diff --exit-code 259eb677fb4373abdd7a82430bcd3745cca77c95 HEAD -- migration tests package.json package-lock.json
+          node --check scripts/unified-editor-release.mjs
+          node scripts/unified-editor-release.mjs preflight
+      - name: Build and verify the release, without a content migration
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run test:reference
+          node --test tests/test_m012c_private_editor_publication.mjs tests/test-enrollment-migration-plan.mjs
+          npm run build:reference
+          python scripts/build_production_assets.py
+          python scripts/audit_production_supabase_paths.py
+          npm install --no-save --no-package-lock wrangler@4.168.0
+      - name: Upload code as an immutable version, without changing production traffic
+        id: upload
+        working-directory: migration/cloudflare
+        run: |
+          set -euo pipefail
+          sed 's/^workers_dev = true$/workers_dev = false/; /^workers_dev = false$/a preview_urls = false' wrangler.m018.official.toml > wrangler.unified-editor-release.toml
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/unified-editor-upload.jsonl"
+          npx wrangler versions upload --config wrangler.unified-editor-release.toml --keep-vars --message "Célébrations : éditeur unifié"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const rows=fs.readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,'utf8').trim().split(/\r?\n/).map(JSON.parse);
+          const uploads=rows.filter(x=>x.type==='version-upload'&&x.worker_name==='celebrations-exit-production');
+          assert.equal(uploads.length,1);
+          assert.match(uploads[0].version_id,/^[0-9a-f-]{36}$/);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'version='+uploads[0].version_id+'\n');
+          JS
+      - name: Switch code only, then verify the existing published Programme
+        env:
+          NEW_VERSION: ${{ steps.upload.outputs.version }}
+          OWNER_APPROVED: 'yes'
+        run: node scripts/unified-editor-release.mjs publish
+      - name: Restore the previous version if a production check fails
+        if: ${{ always() && failure() }}
+        run: node scripts/unified-editor-release.mjs rollback
