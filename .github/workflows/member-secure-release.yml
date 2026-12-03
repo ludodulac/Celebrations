@@ -35,9 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/46757484426 --jq .conclusion)" = success
-          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47087244336 --jq .conclusion)" = success
-          git merge-base --is-ancestor 85aaf6a330988349dcdf7458cb678e15e4d3e871 HEAD
-          git diff --exit-code 85aaf6a330988349dcdf7458cb678e15e4d3e871 HEAD -- migration scripts tests package.json package-lock.json
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47088718747 --jq .conclusion)" = success
+          git merge-base --is-ancestor b5de0c0817cf37c6846bebac524e08b977bac75e HEAD
+          git diff --exit-code b5de0c0817cf37c6846bebac524e08b977bac75e HEAD -- migration scripts tests package.json package-lock.json
       - name: Targeted regression tests — no additions to the editor
         run: |
           node --check migration/cloudflare/app/admin/editor-render.mjs
@@ -80,8 +80,8 @@ jobs:
           let body=fs.readFileSync(src,'utf8');
           const replacements=[
             ['refs/heads/release/celebrations-cleanup-06-20261110','refs/heads/fix/member-autonomous-mission1'],
-            ["const original='eccb1274-2ed8-491f-8557-c4330342e4bf';","const original='9de7c2a4-d9a2-4013-879b-fc21f8eeb7c6';"],
-            ["const originalDeployment='ffdc7b2b-a443-45cf-843d-0419fe71cb8d';","const originalDeployment='aa254cc0-8192-4d95-9347-5f1c8356c55d';"],
+            ["const original='eccb1274-2ed8-491f-8557-c4330342e4bf';","const original='dbff50aa-5584-4504-a48a-4cbee7644f4c';"],
+            ["const originalDeployment='ffdc7b2b-a443-45cf-843d-0419fe71cb8d';","const originalDeployment='176e64ab-058d-4073-89da-1b813998989c';"],
             ["if(name==='EDITOR_BUCKET')assert.equal(b.bucket_name,'celebrations-exit-staging');","if(name==='EDITOR_BUCKET')assert.equal(b.bucket_name,'celebrations-exit-production');"],
             ["assert.ok(pub.record?.pages?.length>=8,'Published celebration lost pages');","assert.ok(pub.record?.pages?.length>=1,'Published celebration has no pages');"],
             ["['/','/mercredi/','/mediatheque-generale']","['/','/mercredi/']"]
