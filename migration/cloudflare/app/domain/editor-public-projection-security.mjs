@@ -57,6 +57,7 @@ function projectBlock(block,blockedIds,depth=0,context={}){
  if(!publicFlags(flags))return null;
  if(typeof block.kind!=='string'||block.kind.length>32)return null;
  const result={};
+ if(accessPolicy?.mode===ACCESS_MODES.SELECTED_TYPES&&context.celebrationEnrolled===true)result.memberReserved=true;
  for(const field of BLOCK_FIELDS)
   if(own(block,field)&&['string','number','boolean'].includes(typeof block[field]))
    result[field]=block[field];
