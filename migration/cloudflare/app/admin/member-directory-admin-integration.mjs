@@ -25,7 +25,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  const activeTypes=()=>types.filter(t=>!t.disabled).map(t=>[t.id,t.name]);
  async function run(action,message='Enregistré.'){
   if(busy)return;busy=true;shell.inert=true;shell.setAttribute('aria-busy','true');status.textContent='Enregistrement…';
-  try{await action();await reload();status.textContent=message}catch(e){status.textContent=e.message}finally{busy=false;shell.inert=false;shell.removeAttribute('aria-busy')}
+  try{await action();await reload();status.textContent=message;return true}catch(e){status.textContent=e.message;return false}finally{busy=false;shell.inert=false;shell.removeAttribute('aria-busy')}
  }
  async function reload(){
   const attempt=++epoch;
@@ -105,11 +105,12 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   given.required=family.required=email.required=true;
   const category=n('fieldset');category.append(n('legend','Catégories'));const creationChecks=activeTypes().map(([id,name])=>{const check=input('checkbox');category.append(label(name,check));return [id,check]});
   const celebration=select([['','Choisir une célébration'],...names]);celebration.required=false;
-  const save=b('Enregistrer');save.type='submit';
+  const save=b('Enregistrer');save.type='submit';save.onclick=()=>{if(!form.reportValidity()){status.textContent='Vérifiez les champs obligatoires.';}};
   form.append(label('Prénom',given),label('Nom',family),label('E-mail',email),
     category,label('Célébration (facultative)',celebration),save);
   form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;
    if(!given.value.trim()||!family.value.trim()){status.textContent='Renseignez le prénom et le nom.';return;}
+   selected='';
    void run(async()=>{
     const command={method:'POST',action:'create_person',givenName:given.value.trim(),familyName:family.value.trim(),email:email.value.trim(),displayName:'',typeIds:creationChecks.filter(([,check])=>check.checked).map(([id])=>id),celebrationId:celebration.value};
     let result;
@@ -127,7 +128,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     }
     selected=result.id||result.result?.id||'';search='';cursor='';cursors=[];
     celebrationId='';typeId='';
-   },'Membre enregistré.').then(()=>{if(selected)void showAssignments(selected).catch(e=>status.textContent=e.message)});
+   },'Membre enregistré.').then(ok=>{if(ok&&selected)void showAssignments(selected).catch(e=>status.textContent=e.message);else if(!ok){const note=n('p',status.textContent);note.setAttribute('role','alert');form.prepend(note);}});
   };
   if(!detailPane.childNodes.length)detailPane.append(n('p','Sélectionnez un membre ou ajoutez-en un.'));
   renderDemoMembers();
