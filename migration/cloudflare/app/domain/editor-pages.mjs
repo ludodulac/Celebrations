@@ -20,6 +20,18 @@ export function createPageModel(){
    group==='page'?page.group==='page'&&page.placement!=='footer':
    page.group===group);
  }
+ function navigationPages(local,canonical,group){
+  // Use the canonical order across access modes. Local-only pages keep their order.
+  const available=new Map(groupPages(local,group).map(p=>[p.id,p]));
+  const joined=new Map();
+  for(const p of groupPages(canonical,group)){
+   if(p.privateManaged)joined.set(p.id,{page:p,managed:true});
+   else if(available.has(p.id))joined.set(p.id,{page:available.get(p.id),managed:false});
+  }
+  for(const p of available.values())if(!joined.has(p.id)&&!p.privateManaged)
+   joined.set(p.id,{page:p,managed:false});
+  return [...joined.values()];
+ }
  function activePageId(pages,group,currentId){
   const visible=groupPages(pages,group);
   return visible.some(p=>p.id===currentId)?currentId:visible[0]?.id??currentId;
@@ -67,7 +79,7 @@ export function createPageModel(){
   return page?.group==='page'&&Array.isArray(page.blocks)&&
    (page.id==='neutral-accueil-general'||/^neutral-[0-9a-f-]{30,45}$/.test(page.id));
  }
- return {visibilityLabels,fixedStages,pageSlug,groupPages,activePageId,createPage,
+ return {visibilityLabels,fixedStages,pageSlug,groupPages,navigationPages,activePageId,createPage,
   removablePage,pageVisibility,celebrationVisibility,publicationIntent,
   editorUrl,validPlannedId,plannedEntry,validSharedPage};
 }

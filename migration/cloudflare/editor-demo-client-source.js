@@ -3187,9 +3187,11 @@ function m035EntrySettings(homePage){
  controls.append(body);return controls;
 }
 function pageWorkspace(group,mount=w){
- if(!privateEdit&&IS_STAGE){ensureMemberPanel();if(adminMembersEnabled)privatePageButtons(group,mount);}
+ if(!privateEdit&&IS_STAGE)ensureMemberPanel();
  const listed=editorPageModel.groupPages(db.pages,group);
- if(!listed.length){
+ const navigation=editorPageModel.navigationPages(privateEdit?privateReturn?.db.pages:db.pages,
+  IS_STAGE&&adminMembersEnabled?privateCatalogue?.record?.pages:[],group);
+ if(!listed.length&&!navigation.length){
   if(group!=='footer'){const empty=n('section','panel');empty.append(n('h2','',group==='celebration'?'Pages de la célébration':'Pages'),n('p','','Aucune page pour le moment.'),b('＋ Ajouter une page',()=>createPage(group),'sm primary'));mount.append(empty);}
   if(group==='footer'){
    const empty=n('section','panel footer-page-empty');
@@ -3203,23 +3205,25 @@ function pageWorkspace(group,mount=w){
  if(!listed.some(q=>q.id===id)){
   id=editorPageModel.activePageId(db.pages,group,id);
  }
- const p=page(),layout=n('div','layout'),side=n('aside','panel');
+ const p=listed.length?page():null,layout=n('div','layout'),side=n('aside','panel');
  if(group==='footer')side.append(n('h2','','Pages de bas de page'));
  const list=n('div',group==='celebration'?'list':'list general-pages-list');
  if(group==='celebration'){
-  for(const q of editorPageModel.groupPages(db.pages,'celebration')){
+  for(const {page:q,managed} of navigation){
+   if(managed){list.append(memberPageRailRow(q,group,p?.id));continue;}
    const label='✧ '+localizedLabel(q);
-   const choose=b(label,()=>enter('celebrations',q.id));
-   choose.className='item'+(q.id===p.id?' active':'');choose.dataset.pageId=q.id;list.append(choose);
+   const choose=b(label,()=>void navigateEditorPage('celebrations',q.id));
+   choose.className='item'+(q.id===p?.id?' active':'');choose.dataset.pageId=q.id;list.append(choose);
   }
   if(!privateEdit)attachPagePublicationControls(list,'celebration');side.append(list);
   if(!privateEdit){const actions=n('div','foot');actions.append(b('＋ Page',()=>createPage('celebration')));side.append(actions);}
  }else{
-  for(const q of editorPageModel.groupPages(db.pages,group)){
+  for(const {page:q,managed} of navigation){
+   if(managed){list.append(memberPageRailRow(q,group,p?.id));continue;}
    const row=n('div','general-page-row'),
-     choose=b(localizedLabel(q),()=>enter(group==='footer'?'footer':'pages',q.id));
-   choose.className='item page-name'+(q.id===p.id?' active':'');choose.dataset.pageId=q.id;row.append(choose);
-   if(IS_STAGE&&!preview){
+     choose=b(localizedLabel(q),()=>void navigateEditorPage(group==='footer'?'footer':'pages',q.id));
+   choose.className='item page-name'+(q.id===p?.id?' active':'');choose.dataset.pageId=q.id;row.append(choose);
+   if(IS_STAGE&&!privateEdit&&!preview){
     const options=n('details','page-options'),summary=n('summary','','⋯');
     summary.setAttribute('aria-label','Options de la page '+q.name);
     summary.title='Options';options.append(summary);
@@ -3235,11 +3239,16 @@ function pageWorkspace(group,mount=w){
    }
    list.append(row);
   }
-  attachPagePublicationControls(list,group);side.append(list);
-  const actions=n('div','foot');actions.append(b(group==='footer'?'＋ Page de bas de page':'＋ Page',()=>createPage(group)));
-  side.append(actions);
+  if(!privateEdit)attachPagePublicationControls(list,group);side.append(list);
+  if(!privateEdit){
+   const actions=n('div','foot');actions.append(b(group==='footer'?'＋ Page de bas de page':'＋ Page',()=>createPage(group)));
+   side.append(actions);
+  }
  }
  layout.append(side);
+ if(!p){
+  const empty=n('section','panel');empty.append(n('p','','Choisissez une page dans la liste.'));layout.append(empty);mount.append(layout);return;
+ }
  const right=n('section'),head=n('div','editor-head'),info=n('div');
  head.append(info);right.append(head);
  if(IS_STAGE&&!privateEdit&&!preview&&['page','celebration'].includes(p.group)){
@@ -4218,13 +4227,31 @@ async function completeStandardPages(){
 async function refreshPrivateCatalogue(){
  privateCatalogue=await memberPanel.readContent();
 }
-function privatePageButtons(group,mount){
- for(const p of privateCatalogue?.record?.pages||[]){
-  if(!p.privateManaged)continue;
-  const pg=p.group==='page'?(p.placement==='footer'?'footer':'page'):'celebration';
-  if(pg!==group)continue;
-  const row=n('div','general-page-row');row.append(b(p.name+' · Privé',()=>openManagedPage(p.id)),accessControls('page',p));mount.append(row);
- }
+async function navigateEditorPage(targetTab,pageId,managed=false){
+ if(privateBusy||privateEdit&&page()?.id===pageId)return;
+ if(privateEdit&&!await closePrivatePage())return;
+ if(!managed){enter(targetTab,pageId);return;}
+ if(dirty){save();if(dirty)return;}
+ await openManagedPage(pageId);
+}
+function memberPageRailRow(p,group,activeId){
+ const targetTab=group==='celebration'?'celebrations':group==='footer'?'footer':'pages';
+ const choose=b((group==='celebration'?'✧ ':'')+p.name,()=>void navigateEditorPage(targetTab,p.id,true));
+ choose.className='item'+(p.id===activeId?' active':'');choose.dataset.pageId=p.id;
+ choose.title='Réservé aux inscrits';
+ const row=n('div','general-page-row');
+ const state=privateCatalogue.pageReleases?.some(r=>r.pageId===p.id)?'published':p.visibility==='hidden'?'hidden':'draft';
+ const badge=n('span','inline-page-state state-'+state);badge.setAttribute('role','img');
+ badge.setAttribute('aria-label',VISIBILITY_LABELS[state]);badge.title=VISIBILITY_LABELS[state];
+ const options=n('details','page-options'),summary=n('summary','','⋯');
+ summary.setAttribute('aria-label','Actions pour la page '+p.name);
+ const menu=n('div','page-options-menu');
+ menu.append(b('Ouvrir les réglages',async()=>{
+  await navigateEditorPage(targetTab,p.id,true);
+  if(privateEdit&&page()?.id===p.id)w.querySelector('.member-page-settings select')?.focus();
+ },'sm'));
+ options.append(summary,menu);row.append(choose,badge,options);
+ return row;
 }
 async function openManagedPage(pageId,language='fr'){
  try{
@@ -4233,7 +4260,7 @@ async function openManagedPage(pageId,language='fr'){
   const localized=()=>language==='fr'?clone(canonical()):{...clone(canonical()),name:canonical().translations?.[language]?.name||'Titre à rédiger',blocks:clone(canonical().translations?.[language]?.blocks||[])};
   if(!canonical())return;
   const command=async(action,fields)=>{privateCatalogue=await memberPanel.commandContent(action,fields);return localized()};
-  openPrivatePage({languageId:language,page:localized(),
+  await openPrivatePage({languageId:language,page:localized(),
    save:async({name,blocks})=>{const original=clone(canonical());if(language==='fr'){original.name=name;original.blocks=blocks}else original.translations={...original.translations,[language]:{name,blocks}};return command('save',{pages:[original]})},
    reload:async()=>{await refreshPrivateCatalogue();return localized()},
    publish:()=>command('publish',{kind:'page',id:pageId}),unpublish:(visibility='draft')=>command('unpublish',{kind:'page',id:pageId,visibility}),
@@ -4362,12 +4389,15 @@ async function openPrivatePage(controller){
  resetUndoHistory();render();
 }
 async function closePrivatePage(force=false){
- if(!privateEdit||privateBusy)return;
- if(!force&&dirty&&!(await siteConfirm('Abandonner les modifications de cette page non enregistrées ?')))return;
+ if(!privateEdit||privateBusy)return false;
+ if(!force&&dirty&&!(await siteConfirm('Abandonner les modifications de cette page non enregistrées ?')))return false;
  db=privateReturn.db;id=privateReturn.id;tab=privateReturn.tab;
  privateReturn=null;privateEdit=null;dirty=false;preview=false;
  selectedBlockId=null;blockEditSession=null;clearLocaleView();resetUndoHistory();
- await serverLoad();await refreshPrivateCatalogue();render();
+ await serverLoad();
+ try{await refreshPrivateCatalogue()}catch{privateCatalogue=null;}
+ render();
+ return true;
 }
 async function savePrivatePage(){
  if(!privateEdit||privateBusy)return false;
@@ -4398,7 +4428,7 @@ async function publishPrivatePage(action,visibility='draft'){
  finally{privateBusy=false;render();}
 }
 function privatePageWorkspace(){
- const selectors=n('div','editor-language-row');
+ const selectors=n('div','editor-language-row member-page-settings');
  const langLabel=n('label','editor-language-choice','Langue'),lang=n('select');lang.setAttribute('aria-label','Langue');
  for(const {id,name} of editorLocalization.registry.languages){
   const option=n('option','',name);option.value=id;lang.append(option);
@@ -4491,7 +4521,7 @@ function m031UpgradeAdmin(){
  if(!shell||!rail||!main||!nav)return;
  shell.classList.add('m031-compact');
  const editTab=['pages','footer','celebrations'].includes(tab);
- shell.classList.toggle('m031-wide-page',editTab&&!privateEdit);
+ shell.classList.toggle('m031-wide-page',editTab);
  const siteLink=document.getElementById('view-site-btn');
  if(siteLink&&siteLink.parentElement!==nav){
   siteLink.classList.add('m031-site-link');
@@ -4554,7 +4584,7 @@ function m031UpgradeAdmin(){
   dot.title=VISIBILITY_LABELS[state]||state;
  }
  let panel=w.querySelector('.layout > aside.panel');
- if(editTab&&!privateEdit&&panel){
+ if(editTab&&panel){
   panel.classList.add('m031-rail-pages');
   if(m031Desktop())rail.append(panel);
  }

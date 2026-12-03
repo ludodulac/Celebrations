@@ -564,7 +564,8 @@ export async function handlePrivateEditorCommand(request,env){
    const access=policy(b.accessPolicy,known),r=state.drafts[cid]??=emptyRecord();
    if(access.mode===ACCESS_MODES.SELECTED_TYPES)invalid();
    const shared=state.shared.pages.find(p=>p.id===b.id);
-   const prior=shared??r.pages.find(p=>p.id===b.id);
+   const at=r.pages.findIndex(p=>p.id===b.id),sharedAt=state.shared.pages.findIndex(p=>p.id===b.id);
+   const prior=shared??r.pages[at];
    if(!prior)missing();
    if(prior.spaceId)invalid();
    // Revoke every old public/private release in the SAME conditional snapshot.
@@ -576,7 +577,8 @@ export async function handlePrivateEditorCommand(request,env){
    if(access.mode===ACCESS_MODES.PUBLIC){
     const clean={...copy(prior),visibility:prior.visibility==='hidden'?'hidden':'draft',publicationStatus:'draft'};
     for(const key of ['accessPolicy','privateManaged','celebrationId','spaceId'])delete clean[key];
-    if(prior.group==='page')state.shared.pages.push(clean);else r.pages.push(clean);
+    if(prior.group==='page')state.shared.pages.splice(sharedAt<0?state.shared.pages.length:sharedAt,0,clean);
+    else r.pages.splice(at<0?r.pages.length:at,0,clean);
    }else{
     const original={...copy(prior),celebrationId:cid,accessPolicy:access};
     const draft=pageDraft(original,prior,b.id,cid,null,known,registry);
@@ -584,7 +586,7 @@ export async function handlePrivateEditorCommand(request,env){
     if(variants)for(const [lang,content] of Object.entries(variants)){
      Object.assign(draft,setPageTranslation(draft,registry,lang,content));
     }
-    r.pages.push(draft);
+    r.pages.splice(at<0?r.pages.length:at,0,draft);
    }
    changed=true;
   }else if(b.action==='save'){

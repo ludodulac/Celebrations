@@ -467,3 +467,15 @@ test('Completing standard pages preserves a manually curated Programme',async()=
   assert.ok(completed.addedStandardPages.every(p=>p.id!==programme.id));
  }finally{f.close()}
 });
+
+test('Switching page access keeps the celebration page in the same position',async()=>{
+ const f=await fixture();try{
+  const ordered=['accueil-celebration-41','preparation-41','mercredi-41'];
+  f.state.drafts['41'].pages=ordered.map(id=>({id,name:id,group:'celebration',visibility:'draft',blocks:[]}));
+  for(const mode of ['ALL_PRIVATE_TYPES','PUBLIC']){
+   const res=await f.send({action:'page-access',id:'preparation-41',accessPolicy:{mode}});
+   assert.equal(res.status,200,JSON.stringify(res));
+   assert.deepEqual(res.record.pages.map(p=>p.id),ordered);
+  }
+ }finally{f.close()}
+});

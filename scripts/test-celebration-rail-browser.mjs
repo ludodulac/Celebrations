@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {handlePreparationDemo} from '../migration/cloudflare/editor-demo-preparation-page.mjs';
+
+const origin='https://www.ronde-des-archanges-universelle.eu';
+const url=origin+'/__editor/demo-preparation?celebration=102&tab=celebrations';
+const identity={id:102,archangel:'Gabriel',year:'2026–2027',status:'active'};
+const env={DB:{prepare(sql){
+ assert.match(sql,/^SELECT /);
+ return {bind(){return this},async all(){
+  return {results:sql.includes('FROM celebrations_celebrations')?[identity]:[]};
+ }};
+}}};
+const html=await handlePreparationDemo(new Request(url),env);
+assert.equal(html.status,200);
+const markup=await html.text();
+const home={id:'accueil-celebration-102',name:'Accueil de la célébration',group:'celebration',
+ visibility:'published',blocks:[{id:'home1',kind:'text',text:'CONTENU PUBLIC DE TEST'}]};
+const restricted=(slug,name)=>({id:slug+'-102',name,group:'celebration',celebrationId:'102',
+ privateManaged:true,visibility:'draft',publicationStatus:'draft',
+ accessPolicy:{mode:'ALL_PRIVATE_TYPES'},blocks:[{id:slug+'1',kind:'text',text:'CONTENU RÉSERVÉ : '+name}]});
+const prep=restricted('preparation','Préparation'),wed=restricted('mercredi','Mercredi');
+const canonical={ok:true,revision:1,record:{pages:[home,prep,wed],spaces:[]},pageReleases:[],spaceReleases:[],
+ celebrationVisibility:'published',celebrationAccessPolicy:{mode:'PUBLIC'},
+ languageRegistry:{languages:[{id:'fr',name:'Français',active:true}]}};
+const draft={ok:true,revision:1,record:{pages:[home],celebrationDates:{}},
+ shared:{pages:[],homeId:''},plans:[],publishedCelebrationVisibility:{'102':'published'}};
+const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
+ ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
+try{
+ for(const width of [1280,390]){
+  const tab=await browser.newPage({viewport:{width,height:840},isMobile:width<500,hasTouch:width<500});
+  const errors=[];tab.on('pageerror',e=>errors.push(e.message));tab.setDefaultTimeout(8000);
+  let mutations=0;
+  await tab.route('**/*',async route=>{
+   const request=route.request(),u=new URL(request.url());
+   if(u.origin!==origin)return route.abort();
+   if(u.pathname==='/__editor/demo-preparation')return route.fulfill({contentType:'text/html',body:markup});
+   if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:true}});
+   if(u.pathname==='/api/admin/editor-session')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
+   if(request.method()!=='GET'){mutations++;return route.fulfill({status:405,json:{ok:false}});}
+   if(u.pathname==='/api/admin/private-editor')return route.fulfill({json:canonical});
+   if(u.pathname==='/api/admin/member-directory')return route.fulfill({json:{ok:true,data:{members:[]}}});
+   if(u.pathname==='/api/editor-open-draft')return route.fulfill({json:draft});
+   if(u.pathname==='/api/editor-media')return route.fulfill({json:{ok:true,items:[]}});
+   return route.fulfill({status:404,body:'test'});
+  });
+  await tab.goto(url,{waitUntil:'domcontentloaded'});
+  const selector=width>1000?'.rail .m031-rail-pages':'#workspace .layout > .m031-rail-pages';
+  const list=tab.locator(selector);
+  await list.locator('[data-page-id="preparation-102"]').waitFor();
+  assert.deepEqual(await list.locator('[data-page-id]').evaluateAll(nodes=>nodes.map(x=>x.dataset.pageId)),
+   ['accueil-celebration-102','preparation-102','mercredi-102']);
+  assert.equal(await tab.locator('#workspace > .general-page-row, #workspace .celebration-editor > .general-page-row').count(),0);
+  await list.locator('[data-page-id="preparation-102"]').click();
+  await tab.getByText('CONTENU RÉSERVÉ : Préparation',{exact:true}).waitFor();
+  assert.equal(await list.locator('[data-page-id="preparation-102"].active').count(),1);
+  assert.equal(await tab.locator('.member-page-settings').getByLabel('Accès de la page').inputValue(),'PRIVATE');
+  await list.locator('[data-page-id="accueil-celebration-102"]').click();
+  await tab.getByText('CONTENU PUBLIC DE TEST',{exact:true}).waitFor();
+  assert.equal(await list.locator('[data-page-id]').count(),3);
+  assert.equal(mutations,0,'Navigation cannot publish, edit or change rights');
+  assert.deepEqual(errors,[]);
+  console.log('CELEBRATION_RAIL_BROWSER_PASS '+width);
+  await tab.close();
+ }
+}finally{await browser.close();}
