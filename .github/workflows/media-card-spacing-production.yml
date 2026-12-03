@@ -1,0 +1,78 @@
+name: Célébrations — cartes compactes de la médiathèque
+on:
+  push:
+    branches: [fix/celebration-enrollment-only]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: celebrations-media-card-spacing-verified-release
+  cancel-in-progress: false
+jobs:
+  publish-code-only:
+    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[CELEBRATIONS_MEDIA_CARD_SPACING_PROD_20261203]')
+    runs-on: ubuntu-24.04
+    environment: celebrations-staging
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CELEBRATIONS_STAGING_CF_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CELEBRATIONS_STAGING_CF_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Confirm the approved source and verify the current version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 36); do
+            state=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47186247008 --jq .status)
+            if test "$state" = completed; then break; fi
+            sleep 5
+          done
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47186247008 --jq .conclusion)" = success
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/47186247008 --jq .head_sha)" = 237e45b26c5e0d7d287a794a5e77af1f121f4d5f
+          git merge-base --is-ancestor 237e45b26c5e0d7d287a794a5e77af1f121f4d5f HEAD
+          git diff --exit-code 237e45b26c5e0d7d287a794a5e77af1f121f4d5f HEAD -- migration tests package.json package-lock.json scripts/test-visitor-celebration-member-menu-browser.mjs scripts/test-m032-media-browser.mjs scripts/test-home-cover-controls-browser.mjs scripts/test-celebration-rail-browser.mjs
+          node --check scripts/media-card-spacing-release.mjs
+          node scripts/media-card-spacing-release.mjs preflight
+      - name: Build and verify the release, without a content migration
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node scripts/build-m012b-member-spaces-inline.mjs --check
+          npm run test:reference
+          node --test tests/test_m018b_visitor_language_navigation.mjs tests/test_m011b_private_content_integration.mjs tests/test_m020a_visitor_languages.mjs tests/test_m012c_private_editor_publication.mjs tests/test-editor-publication-media.mjs tests/test_m048_responsive_home.mjs
+          npm run build:reference
+          python scripts/build_production_assets.py
+          python scripts/audit_production_supabase_paths.py
+          npm install --no-save --no-package-lock wrangler@4.168.0
+      - name: Upload code as an immutable version, without changing production traffic
+        id: upload
+        working-directory: migration/cloudflare
+        run: |
+          set -euo pipefail
+          sed 's/^workers_dev = true$/workers_dev = false/; /^workers_dev = false$/a preview_urls = false' wrangler.m018.official.toml > wrangler.media-card-spacing-release.toml
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/media-card-spacing-upload.jsonl"
+          npx wrangler versions upload --config wrangler.media-card-spacing-release.toml --keep-vars --message "Célébrations : cartes compactes de la médiathèque"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const rows=fs.readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,'utf8').trim().split(/\r?\n/).map(JSON.parse);
+          const uploads=rows.filter(x=>x.type==='version-upload'&&x.worker_name==='celebrations-exit-production');
+          assert.equal(uploads.length,1);
+          assert.match(uploads[0].version_id,/^[0-9a-f-]{36}$/);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'version='+uploads[0].version_id+'\n');
+          JS
+      - name: Switch code only, then verify the protected member API and published Programme
+        env:
+          NEW_VERSION: ${{ steps.upload.outputs.version }}
+          OWNER_APPROVED: 'yes'
+        run: node scripts/media-card-spacing-release.mjs publish
+      - name: Restore the previous version if a production check fails
+        if: ${{ always() && failure() }}
+        run: node scripts/media-card-spacing-release.mjs rollback
