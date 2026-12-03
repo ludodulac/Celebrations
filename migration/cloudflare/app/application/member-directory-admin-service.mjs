@@ -3,7 +3,8 @@
 // Never trust role/type/person assertions from a browser for authorization.
 import {authorize} from '../../auth-api.mjs';
 import {m021DemoAllowed,m021DemoList,m021DemoCreate,m021DemoDelete} from './m021-demo-members.mjs';
-import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword,HistoricalMemberAccountError} from '../../member-account-api.mjs';
+import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword,restoreHistoricalMember,
+  HistoricalMemberAccountError,HistoricalMemberRecoveryConflict} from '../../member-account-api.mjs';
 import {createContactDirectoryD1,toD1CelebrationId}
   from '../persistence/contact-directory-d1.mjs';
 import {isDirectoryPersonId} from '../domain/contact-directory.mjs';
@@ -134,6 +135,11 @@ async function edit(directory,db,env,actor,b,{resolveCanonicalSpace}={}) {
     return {result:await inviteMember(db,env,invalidId(b.personId),actor,
       {send:b.send!==false,language:b.language}),audited:true};
   }
+  if(b.action==='restore_historical_member') {
+    if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
+    return {result:await restoreHistoricalMember(db,invalidId(b.personId),actor,{
+      expectedEmail:b.expectedEmail,verificationMethod:b.verificationMethod}),audited:true};
+  }
   if(b.action==='reset_member_password') {
     if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
     return {result:await resetMemberPassword(db,invalidId(b.personId),actor),audited:true};
@@ -207,7 +213,9 @@ export async function handleMemberDirectoryAdmin(request,env,{
     if(e instanceof SyntaxError || e instanceof TypeError)
       return error(400,'Requête invalide');
     if(e instanceof HistoricalMemberAccountError) return error(409,
-      'Cette adresse est déjà utilisée par un ancien compte membre. Aucun lien d’activation n’a été créé. Pour un essai, choisissez une adresse jamais utilisée sur le site.');
+      'Cette adresse est déjà utilisée par un ancien compte membre. Aucun lien d’activation n’a été créé. Rouvrez la fiche pour vérifier si cet ancien compte peut être récupéré.');
+    if(e instanceof HistoricalMemberRecoveryConflict) return error(409,
+      'Cet ancien compte ne peut pas être récupéré depuis cette fiche. Vérifiez l’adresse, l’inscription et les éventuelles demandes de rapprochement.');
     if(e instanceof RangeError) return error(404,'Élément inexistant');
     if(e instanceof DirectoryDuplicateEmailError)return error(409,'Cet e-mail existe déjà. Recherchez ce membre pour modifier sa fiche.');
     if(e instanceof DirectoryConflictError) return error(409,'Conflit de version : rechargez les données.');

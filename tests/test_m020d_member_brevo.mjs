@@ -150,6 +150,67 @@ test('Member admin explains a historical account conflict without resetting it',
   assert.match((await fresh.json()).result.activationToken,/^[a-f0-9]{64}$/);
  }finally{mock.restore();f.sqlite.close()}
 });
+function adminMember(f,body,{admin=true}={}){
+ return production.fetch(new Request(BASE+'/api/admin/member-directory',{
+  method:'POST',headers:{origin:BASE,'content-type':'application/json',...(admin?{authorization:'Bearer '+ADMIN}:{})},
+  body:JSON.stringify(body)
+ }),f.env);
+}
+test('An administrator can renew activation; only the newest link works',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const cmd={action:'invite_member',personId:P,verified:true};
+  const get=async()=>{
+   const r=await adminMember(f,cmd);
+   assert.equal(r.status,200);
+   return (await r.json()).result.activationToken;
+  };
+  const old=await get(),latest=await get();
+  assert.notEqual(latest,old);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'invited');
+  const activate=token=>f.request({action:'finish_activation',token,email:MAIL,...recovery,
+   password_salt:'b'.repeat(64),password_proof:proof(oldPassword,'b'.repeat(64))});
+  assert.equal((await activate(old)).status,400);
+  assert.equal((await activate(latest)).status,200);
+  assert.equal((await activate(latest)).status,400);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'active');
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('Independently checked historical recovery creates a reset link without replacing credentials',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const oldHash='existing-password-hash-fixture';
+  f.sqlite.prepare('INSERT INTO celebrations_participants(email,password_hash) VALUES(?,?)').run(MAIL,oldHash);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'historical_unlinked');
+  const cmd={action:'restore_historical_member',personId:P,verified:true,
+   expectedEmail:MAIL,verificationMethod:'independent_records'};
+  assert.equal((await adminMember(f,cmd,{admin:false})).status,401);
+  assert.equal((await adminMember(f,{...cmd,verified:false})).status,400);
+  assert.equal((await adminMember(f,{...cmd,verificationMethod:'same_email'})).status,400);
+  assert.equal((await adminMember(f,{...cmd,expectedEmail:'other@example.invalid'})).status,409);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_identity_links').get().n,0);
+  const response=await adminMember(f,cmd);
+  assert.equal(response.status,200);
+  const {result}=await response.json();
+  assert.equal(result.status,'active');
+  assert.match(result.activationToken,/^[a-f0-9]{64}$/);
+  assert.equal(f.sqlite.prepare('SELECT password_hash FROM celebrations_participants WHERE email=?').get(MAIL).password_hash,oldHash);
+  assert.equal(f.sqlite.prepare('SELECT purpose FROM celebrations_member_email_tokens').get().purpose,'reset');
+  assert.equal(f.sqlite.prepare('SELECT verification_method FROM celebrations_directory_identity_claims').get().verification_method,'independent_records');
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
+  assert.equal((await adminMember(f,cmd)).status,409,'cannot reassign an already recovered account');
+  const newer=await adminMember(f,{action:'reset_member_password',personId:P,verified:true});
+  assert.equal(newer.status,200);
+  const {result:{activationToken:latest}}=await newer.json();
+  const reset=token=>f.request({action:'finish_reset',token,email:MAIL,
+   password_salt:'c'.repeat(64),password_proof:proof(oldPassword,'c'.repeat(64))});
+  assert.equal((await reset(result.activationToken)).status,400,'a renewed reset replaces the previous link');
+  assert.equal((await reset(latest)).status,200);
+  assert.equal((await reset(latest)).status,400);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
+  assert.equal(f.sqlite.prepare('PRAGMA foreign_key_check').all().length,0);
+ }finally{mock.restore();f.sqlite.close()}
+});
 test('M020-D — no implicit identity linking, no live mail without configuration',async()=>{
  const f=setup();
  try {

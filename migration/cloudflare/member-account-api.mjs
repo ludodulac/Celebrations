@@ -44,14 +44,23 @@ export async function getMemberAccessStatus(db,personId){
  if(!isDirectoryPersonId(personId))throw new TypeError('Invalid member');
  let row;
  try{row=await query(db,'SELECT status,participant_email AS email,updated_at FROM celebrations_member_invitation_bindings WHERE person_id=?',personId).first();}
- catch(err){if(!/no such table: celebrations_member_invitation_bindings/.test(String(err?.message||'')))throw err;}
- if(!row)return {status:'not_invited'};
+ catch(err){if(!/no such table: celebrations_member_invitation_bindings/.test(String(err?.message||'')))throw err;return {status:'not_invited'};}
+ if(!row){
+  const legacy=await query(db,`SELECT 1 AS found FROM celebrations_directory_people d
+   JOIN celebrations_participants p ON p.email=d.email_normalized
+   WHERE d.id=? AND p.password_hash IS NOT NULL AND p.password_hash<>''
+   AND NOT EXISTS (SELECT 1 FROM celebrations_directory_identity_links l
+    WHERE l.person_id=d.id OR l.participant_email=p.email)`,personId).first();
+  return {status:legacy?'historical_unlinked':'not_invited'};
+ }
  return {status:row.status,updatedAt:row.updated_at};
 }
 const audit=(db,actor,action,id)=>query(db,
  'INSERT INTO celebrations_directory_admin_audit(id,actor_email,action,target_id) VALUES(?,?,?,?)',
  'audit:'+crypto.randomUUID(),actor,action,id);
 export class HistoricalMemberAccountError extends Error {}
+export class HistoricalMemberRecoveryConflict extends Error {}
+const historicalVerificationMethods=new Set(['in_person','independent_records','video_verified']);
 export async function inviteMember(db,env,personId,actor,{send=true,language='fr'}={}){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid invitation');
  const person=await query(db,'SELECT email_normalized AS email FROM celebrations_directory_people WHERE id=?',personId).first();
@@ -89,6 +98,42 @@ export async function inviteMember(db,env,personId,actor,{send=true,language='fr
  const activationToken=await issueManualToken(db,e,'activate');
  if(!activationToken)throw new RangeError('Activation indisponible');
  return {status:'invited',activationToken,email:e};
+}
+// A deliberate, independently verified administrative recovery only. Never
+// generate an activation for an existing password or replace a competing link.
+export async function restoreHistoricalMember(db,personId,actor,{expectedEmail,verificationMethod}={}){
+ if(!isDirectoryPersonId(personId)||!actor||!expectedEmail||email(expectedEmail)!==expectedEmail||
+    !historicalVerificationMethods.has(verificationMethod))throw new TypeError('Invalid historical recovery');
+ const claimId='claim:'+crypto.randomUUID(),reviewedAt=now();
+ const activationToken=random(),tokenHash=await sha256(activationToken);
+ const expiresAt=new Date(Date.now()+24*3600000).toISOString();
+ const created=await db.batch([
+  query(db,`INSERT INTO celebrations_directory_identity_claims
+   (claim_id,participant_email,person_id,status,reviewed_at,reviewed_by,verification_method)
+   SELECT ?,p.email,d.id,'approved',?,?,? FROM celebrations_directory_people d
+   JOIN celebrations_participants p ON p.email=d.email_normalized
+   WHERE d.id=? AND d.email_normalized=? AND p.password_hash IS NOT NULL AND p.password_hash<>''
+   AND EXISTS (SELECT 1 FROM celebrations_directory_person_celebrations x WHERE x.person_id=d.id)
+   AND NOT EXISTS (SELECT 1 FROM celebrations_directory_identity_links l
+    WHERE l.person_id=d.id OR l.participant_email=p.email)
+   AND NOT EXISTS (SELECT 1 FROM celebrations_member_invitation_bindings b
+    WHERE b.person_id=d.id OR b.participant_email=p.email)
+   AND NOT EXISTS (SELECT 1 FROM celebrations_directory_identity_claims c
+    WHERE c.status='pending' AND (c.person_id=d.id OR c.participant_email=p.email))`,
+   claimId,reviewedAt,actor,verificationMethod,personId,expectedEmail),
+  query(db,`INSERT INTO celebrations_directory_identity_links(participant_email,person_id,approved_claim_id)
+   SELECT participant_email,person_id,claim_id FROM celebrations_directory_identity_claims WHERE claim_id=?`,claimId),
+  query(db,`INSERT INTO celebrations_member_invitation_bindings(person_id,participant_email,status,reviewed_by)
+   SELECT person_id,participant_email,'active',? FROM celebrations_directory_identity_links WHERE approved_claim_id=?`,actor,claimId),
+  query(db,`INSERT INTO celebrations_member_email_tokens(token_hash,participant_email,person_id,purpose,expires_at)
+   SELECT ?,participant_email,person_id,'reset',? FROM celebrations_directory_identity_links WHERE approved_claim_id=?`,
+   tokenHash,expiresAt,claimId),
+  query(db,`INSERT INTO celebrations_directory_admin_audit(id,actor_email,action,target_id)
+   SELECT ?,?,'historical-member-restored',person_id FROM celebrations_directory_identity_links WHERE approved_claim_id=?`,
+   'audit:'+crypto.randomUUID(),actor,claimId)
+ ]);
+ if(Number(created?.[0]?.meta?.changes)!==1)throw new HistoricalMemberRecoveryConflict('Historical recovery state changed');
+ return {status:'active',activationToken,email:expectedEmail};
 }
 export async function resetMemberPassword(db,personId,actor){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid reset');

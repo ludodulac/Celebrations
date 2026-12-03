@@ -34,7 +34,8 @@ try {
     translations:{fr:{name:'Page existante',blocks:[{id:'one',kind:'text',text:'Texte existant'}]}}
    }]};
   const calls=window.testCalls=[];
-  let registered=[],inviteAttempts=0;
+  let registered=[],inviteAttempts=0,memberStatus='not_invited';
+  window.setHistoricalMember=()=>{memberStatus='historical_unlinked';};
   let spaces=[historical],revision=1;
   const snapshot=()=>({ok:true,revision,record:{spaces},privateReleaseReady:true,spaceReleases:[],pageReleases:[],
    languageRegistry:{languages:[{id:'fr',name:'Français',active:true},{id:'en',name:'Anglais',active:true}]}});
@@ -48,11 +49,16 @@ try {
     if(command.action==='create_person')registered=[{celebrationId:command.celebrationId}];
     if(command.action==='add_celebration')registered.push({celebrationId:command.celebrationId});
     if(command.action==='remove_celebration')registered=registered.filter(c=>c.celebrationId!==command.celebrationId);
-    if(command.action==='person_detail')return {ok:true,data:{person,celebrations:registered,types:[{typeId}]}};
+    if(command.action==='person_detail')return {ok:true,data:{person,access:{status:memberStatus},celebrations:registered,types:[{typeId}]}};
     if(command.action==='invite_member'){
      inviteAttempts++;
      if(inviteAttempts===1)return {ok:false,status:409,error:'Cette adresse est déjà utilisée par un ancien compte membre.'};
-     return {ok:true,result:{status:'invited',activationToken:'a'.repeat(64),email:person.emailNormalized}};
+     memberStatus='invited';
+     return {ok:true,result:{status:'invited',activationToken:(inviteAttempts===2?'a':'b').repeat(64),email:person.emailNormalized}};
+    }
+    if(command.action==='restore_historical_member'){
+     memberStatus='active';
+     return {ok:true,result:{status:'active',activationToken:'c'.repeat(64),email:person.emailNormalized}};
     }
     if(command.action==='pending_claims')return {ok:true,data:[]};
     return {ok:true,data:{}};
@@ -81,8 +87,8 @@ try {
  await sheet.getByRole('button',{name:'Ajouter une inscription'}).click();
  await sheet.getByText('Gabriel',{exact:false}).waitFor();
  assert.equal(await sheet.getByRole('button',{name:'Retirer l’inscription'}).count(),2);
- async function generate(){
-  await sheet.getByRole('button',{name:'Générer le lien d’activation',exact:true}).click();
+ async function generate(label='Générer le lien d’activation'){
+  await sheet.getByRole('button',{name:label,exact:true}).click();
   await tab.getByRole('dialog').getByRole('button',{name:'Générer le lien',exact:true}).click();
  }
  await generate();
@@ -93,8 +99,20 @@ try {
  await activation.waitFor();
  assert.match(await activation.inputValue(),/activate=a{64}&email=camille%40example.invalid$/);
  assert.equal(await sheet.getByRole('button',{name:'Copier le lien'}).count(),1);
+ await generate('Renouveler le lien d’activation');
+ await tab.waitForFunction(()=>document.querySelector('.m019-assignments input[readonly]')?.value.includes('activate='+'b'.repeat(64)));
+ await tab.evaluate(()=>window.setHistoricalMember());
+ await tab.getByRole('button',{name:'Ouvrir la fiche de Camille Test'}).click();
+ await sheet.getByRole('button',{name:'Récupérer l’ancien compte'}).click();
+ await tab.getByRole('dialog').getByLabel('Vérification effectuée').selectOption('in_person');
+ await tab.getByRole('dialog').getByRole('button',{name:'Rattacher et générer le lien'}).click();
+ await tab.waitForFunction(()=>document.querySelector('.m019-assignments input[readonly]')?.value.includes('reset='+'c'.repeat(64)));
+ await sheet.getByRole('button',{name:'Générer un lien de réinitialisation'}).waitFor();
  const commandLog=await tab.evaluate(()=>window.testCalls);
  assert.deepEqual(commandLog.filter(c=>c.action==='create_person').map(c=>[c.celebrationId,c.typeIds]),[['41',[]]]);
+ assert.deepEqual(commandLog.find(c=>c.action==='restore_historical_member'),{
+  method:'POST',action:'restore_historical_member',personId:'person:test',verified:true,
+  expectedEmail:'camille@example.invalid',verificationMethod:'in_person'});
  assert.deepEqual(commandLog.filter(c=>c.action==='add_celebration').map(c=>[c.celebrationId,c.personId]),[['42','person:test']]);
  await tab.getByRole('button',{name:'Versions des célébrations',exact:true}).click();
  await tab.getByRole('heading',{name:'Version existante',exact:true}).waitFor();
