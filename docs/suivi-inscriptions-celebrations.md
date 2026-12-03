@@ -30,7 +30,7 @@ de l'administrateur dans le navigateur, et les vérifications MP3 existantes.
 
 ## Deuxième passe
 
-- Les neuf pages de base sont définies en un seul endroit. Les célébrations nouvelles naissent sans publication ; le bouton « Compléter les pages standard » crée les pages manquantes en brouillon. Une page déjà présente en D1 ou R2 n'est pas remplacée.
+- Les huit pages de base sont définies en un seul endroit. Programme est facultative : elle n’est plus créée automatiquement et les pages Programme existantes restent intactes. Les célébrations nouvelles naissent sans publication ; le bouton « Compléter les pages standard » crée les pages manquantes en brouillon. Une page déjà présente en D1 ou R2 n'est pas remplacée.
 - Visibilité et droit d'accès se règlent indépendamment. Changer les droits d'une page masquée ne la rend pas visible. Les anciennes règles globales restent protégées tant que leur migration n'est pas validée.
 - Un bouton peut pointer vers une page existante. Les destinations privées sont uniquement rendues sur une page privée après vérification côté serveur, puis vérifiées à nouveau quand le membre les ouvre.
 - `node scripts/plan-enrollment-migration.mjs snapshot.json catalogue.json` produit un rapport local, sans écriture sur le site. Le catalogue contient les identifiants de célébration, les étapes D1 historiques et la preuve de l'audience actuelle, sans e-mails. Un troisième argument écrit un fichier candidat **uniquement** si le rapport ne contient aucun blocage ; l'import côté staging reste une opération séparée. Les éventuels droits élargis ne sont jamais déduits d'une catégorie ou d'un simple instantané.

@@ -4212,7 +4212,7 @@ async function completeStandardPages(){
   await serverLoad();await refreshPrivateCatalogue();render();
   const added=result.addedStandardPages?.length||0;
   status.textContent=added?added+' page(s) standard ajoutée(s) en brouillon. Aucune publication.':
-   'Les neuf pages standard sont déjà présentes.';
+   'Les huit pages standard sont déjà présentes.';
  }catch(error){siteNotice('Pages standard : '+error.message);}
 }
 async function refreshPrivateCatalogue(){

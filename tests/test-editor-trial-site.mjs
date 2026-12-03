@@ -41,7 +41,7 @@ test('An unapproved D1 celebration remains invisible to anonymous visitors',asyn
  assert.equal(response.status,404,'D1 alone must not publish a celebration');
 });
 
-test('Site trial response contains eight programme pages plus neutral home, a return button, no write queries',async()=>{
+test('Site trial response contains eight standard pages plus neutral home, a return button, no write queries',async()=>{
  const r=await handleTrialSite(new Request(site+'?celebration=101&page=mercredi'),env);
  assert.equal(r.status,200);
  const html=await r.text();
@@ -59,12 +59,12 @@ test('Site trial response contains eight programme pages plus neutral home, a re
  const s=html.match(/window\.__TRIAL_SITE_SEED__=([\s\S]*?);<\/script>/);
  assert.ok(s,'embedded public seed');
  const seed=JSON.parse(s[1]);
- assert.equal(seed.pages.length,10);
+ assert.equal(seed.pages.length,9);
  const programme=seed.pages.find(p=>p.id==='programme-101');
  const preparation=seed.pages.find(p=>p.id==='preparation-101');
- assert.ok(programme,'Each celebration must have its own Programme page');
+ assert.equal(programme,undefined,'An absent Programme is never added to the visitor seed');
  assert.ok(preparation,'Preparation remains a separate page');
- assert.notEqual(programme.id,preparation.id);
+ assert.equal(seed.pages[seed.pages.indexOf(preparation)+1].id,'mercredi-101');
  assert.ok(seed.files.some(x=>x.category==='pdf'&&x.name==='Document de célébration'),'PDF MIME is visible in the celebration file catalogue');
  assert.ok(seed.library.some(x=>x.type==='pdf'&&x.name==='Document de célébration'),'PDF MIME is visible in the celebration media library');
  assert.match(TRIAL_SITE_CLIENT,/\['programme',t\('Programme'\)\]/,'Programme shortcut must route to Programme');
@@ -80,6 +80,21 @@ test('Site trial response contains eight programme pages plus neutral home, a re
  assert.equal(scripts.length,2);
  for(const m of scripts)new Script(m[1]);
 });
+test('A historic Programme keeps its route and its D1 content',async()=>{
+ const steps=[...data.steps,{id:333,celebration_id:101,label:'Programme',step_key:'programme-101',
+  body_text:'Programme historique bien conservé'}];
+ const historical={...env,DB:{prepare(sql){
+  if(sql.includes('FROM celebrations_steps'))return {bind(){return {async all(){return {results:steps};}}}};
+  return env.DB.prepare(sql);
+ }}};
+ const res=await handleTrialSite(new Request(site+'?celebration=101&page=programme'),historical);
+ assert.equal(res.status,200);
+ const seed=JSON.parse((await res.text()).match(/window\.__TRIAL_SITE_SEED__=([\s\S]*?);<\/script>/)[1]);
+ const programme=seed.pages.find(p=>p.id==='programme-101');
+ assert.ok(programme);
+ assert.match(JSON.stringify(programme.blocks),/Programme historique bien conservé/);
+});
+
 test('Trial site rejects invalid stages and POST, but the live official host is allowed',async()=>{
  assert.equal((await handleTrialSite(new Request(site+'?page=invalid'),env)).status,404);
  assert.equal((await handleTrialSite(new Request('https://www.ronde-des-archanges-universelle.eu/__editor/voir-le-site'),env)).status,200);

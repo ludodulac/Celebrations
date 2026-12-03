@@ -304,10 +304,12 @@ test('M030 one planned yearly slot has one unique D1 identity and NO obligatory 
   const id=created.targetCelebration;assert.match(id,/^\d+$/);
   assert.equal(f.db.prepare('SELECT year FROM celebrations_celebrations WHERE id=?').get(Number(id)).year,'2026');
   assert.deepEqual(f.state.drafts[id].celebrationDates,{});
-  assert.equal(created.record.pages.length,9);
+  assert.equal(created.record.pages.length,8);
   assert.equal(created.record.pages.find(p=>p.id==='accueil-celebration-'+id).accessPolicy,undefined);
-  assert.equal(created.record.pages.find(p=>p.id==='programme-'+id).accessPolicy.mode,'ALL_PRIVATE_TYPES');
-  assert.equal(created.record.pages.filter(p=>p.privateManaged&&p.visibility==='draft').length,8);
+  assert.deepEqual(created.record.pages.map(p=>p.id.slice(0,-id.length-1)),[
+   'accueil-celebration','preparation','mercredi','jeudi','vendredi','samedi','dimanche','apres-celebration'
+  ]);
+  assert.equal(created.record.pages.filter(p=>p.privateManaged&&p.visibility==='draft').length,7);
 
   assert.equal(f.state.published.celebrationVisibility[id],'hidden');
   assert.equal(f.db.prepare('SELECT count(*) n FROM celebrations_directory_person_celebrations WHERE celebration_id=?').get(Number(id)).n,0);
@@ -420,14 +422,15 @@ test('Complete existing standard pages without changing the existing draft or pu
    .run('ancien‒apres','Après préparation','ARCHIVE À CONSERVER');
   const r=await f.send({action:'ensure-standard-pages'});
   assert.equal(r.status,200,JSON.stringify(r));
-  assert.equal(r.record.pages.length,9);
+  assert.equal(r.record.pages.length,8);
   assert.deepEqual(r.record.pages.find(p=>p.id===wednesday.id),wednesday);
   const oldAfter=r.record.pages.find(p=>p.id==='apres-celebration-41');
   assert.match(JSON.stringify(oldAfter.blocks),/ARCHIVE À CONSERVER/);
   assert.equal(oldAfter.accessPolicy,undefined);
-  const programme=r.record.pages.find(p=>p.id==='programme-41');
-  assert.deepEqual(programme.accessPolicy,{mode:'ALL_PRIVATE_TYPES'});
-  assert.equal(programme.visibility,'draft');
+  assert.equal(r.record.pages.some(p=>p.id==='programme-41'),false);
+  const preparation=r.record.pages.find(p=>p.id==='preparation-41');
+  assert.deepEqual(preparation.accessPolicy,{mode:'ALL_PRIVATE_TYPES'});
+  assert.equal(preparation.visibility,'draft');
   assert.deepEqual(f.state.published,before);
   assert.equal(f.writes,writes+1);
   assert.equal((await f.send({action:'ensure-standard-pages'})).addedStandardPages.length,0);
@@ -448,5 +451,19 @@ test('Changing access keeps hidden pages hidden, and saving private content does
   const publicDraft=await f.send({action:'page-access',id:prior.id,accessPolicy:{mode:'PUBLIC'}});
   assert.equal(publicDraft.record.pages.find(p=>p.id===prior.id).visibility,'hidden');
   assert.equal((await f.send({action:'page-access',id:prior.id,accessPolicy:policy})).status,400);
+ }finally{f.close()}
+});
+
+
+test('Completing standard pages preserves a manually curated Programme',async()=>{
+ const f=await fixture();try{
+  const programme={id:'programme-41',name:'Programme',group:'celebration',visibility:'published',
+   blocks:[{id:'one',kind:'text',text:'Programme à conserver'}]};
+  f.state.drafts['41'].pages.push(programme);
+  const completed=await f.send({action:'ensure-standard-pages'});
+  assert.equal(completed.status,200);
+  assert.equal(completed.record.pages.length,9);
+  assert.deepEqual(completed.record.pages.find(p=>p.id===programme.id),programme);
+  assert.ok(completed.addedStandardPages.every(p=>p.id!==programme.id));
  }finally{f.close()}
 });

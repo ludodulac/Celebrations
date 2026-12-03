@@ -1,8 +1,9 @@
-// Canonical standard pages. Visibility and access are independent.
-export const CELEBRATION_STAGES=Object.freeze([
+// Navigable stages include the historical optional Programme page.
+// Only standard pages are created automatically.
+export const CELEBRATION_ROUTABLE_STAGES=Object.freeze([
  {label:'Accueil de la célébration',slug:'accueil-celebration'},
  {label:'Préparation',slug:'preparation'},
- {label:'Programme',slug:'programme'},
+ {label:'Programme',slug:'programme',optional:true},
  {label:'Mercredi',slug:'mercredi'},
  {label:'Jeudi',slug:'jeudi'},
  {label:'Vendredi',slug:'vendredi'},
@@ -10,13 +11,14 @@ export const CELEBRATION_STAGES=Object.freeze([
  {label:'Dimanche',slug:'dimanche'},
  {label:'Après célébration',slug:'apres-celebration',legacyLabel:'Après préparation'}
 ].map(Object.freeze));
+export const CELEBRATION_STAGES=Object.freeze(CELEBRATION_ROUTABLE_STAGES.filter(stage=>!stage.optional));
 
 const normalize=value=>String(value??'').normalize('NFD')
  .replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 export function celebrationStageOf({label,step_key}={},celebrationId){
  const key=normalize(step_key);
- return CELEBRATION_STAGES.find(s=>key===s.slug+'-'+celebrationId)
-  ??CELEBRATION_STAGES.find(s=>[s.label,s.legacyLabel].filter(Boolean).some(value=>normalize(value)===normalize(label)));
+ return CELEBRATION_ROUTABLE_STAGES.find(s=>key===s.slug+'-'+celebrationId)
+  ??CELEBRATION_ROUTABLE_STAGES.find(s=>[s.label,s.legacyLabel].filter(Boolean).some(value=>normalize(value)===normalize(label)));
 }
 export function missingCelebrationPages(celebrationId,{draftPages=[],publishedPages=[],legacySteps=[]}={}){
  if(typeof celebrationId!=='string'||!/^[1-9][0-9]{0,7}$/.test(celebrationId))

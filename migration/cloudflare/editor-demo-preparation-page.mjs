@@ -12,9 +12,9 @@ import {fiveColourways} from './editor-celebration-themes.mjs';
 import {publicCelebrationEntries} from './app/domain/celebration-cycle-registry.mjs';
 import {eligiblePublicPage,projectPublicPage,privatePublicationIds,allowedPublicLink}
  from './app/domain/editor-public-projection-security.mjs';
-import {CELEBRATION_STAGES,celebrationStageOf} from './app/domain/celebration-standard-pages.mjs';
+import {CELEBRATION_ROUTABLE_STAGES,celebrationStageOf} from './app/domain/celebration-standard-pages.mjs';
 const HOST='celebrations-exit-staging.rondes.workers.dev';
-export const STAGES=CELEBRATION_STAGES;
+export const STAGES=CELEBRATION_ROUTABLE_STAGES;
 const clean=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const sort=(a,b)=>Number(a.sort_order??999)-Number(b.sort_order??999)||String(a.event_time??'').localeCompare(String(b.event_time??''),'fr')||String(a.id??'').localeCompare(String(b.id??''),'fr');
 const asText=x=>String(x??'');
@@ -240,9 +240,11 @@ export async function loadSevenStageContent(env,selectedId,{publicOnly=false,pub
   const stc=publicOnly?allStc.filter(c=>visibleStepKeys.has(String(c.step_key))):allStc;
   const links=publicOnly?allLinks.filter(l=>l.event_id?
    eventIds.has(String(l.event_id)):visibleStepKeys.has(String(l.step_key))):allLinks;
-  const pages=STAGES.filter(stage=>!publicOnly||
-   !hiddenIds.has(stage.slug+'-'+celebration.id)).map(stage=>{
-   const record=visibleSteps.find(s=>stageOf(s)===stage);
+  const stageRecords=new Map();
+  for(const entry of visibleSteps){const stage=stageOf(entry);if(stage&&!stageRecords.has(stage))stageRecords.set(stage,entry);}
+  const pages=STAGES.filter(stage=>(!stage.optional||stageRecords.has(stage))&&
+   (!publicOnly||!hiddenIds.has(stage.slug+'-'+celebration.id))).map(stage=>{
+   const record=stageRecords.get(stage);
    const id=stage.slug+'-'+celebration.id;
    if(!record)return {id,name:stage.label,group:'celebration',blocks:[{id:1,kind:'heading',text:stage.label,align:'center'}]};
    const key=record.step_key;
