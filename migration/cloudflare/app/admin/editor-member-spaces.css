@@ -113,3 +113,13 @@
 .m021-demo-row strong{flex:1 1 130px}.m021-demo-row small{flex:1 1 180px;overflow-wrap:anywhere}
 .m021-demo-row .btn{min-height:42px}
 @media(max-width:500px){.m021-demo-members .m021-demo-form{grid-template-columns:1fr}.m021-demo-row>*{flex-basis:100%}}
+
+/* Member directory: independent list and detail scrolling. */
+.member-workspace{display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 1.4fr);gap:16px;align-items:start;min-width:0}
+.member-list-pane,.member-detail-pane{min-width:0;max-height:65vh;overflow:auto;overscroll-behavior:contain}
+.member-list-pane .m019-member-list{max-height:49vh;overflow:auto}
+.member-detail-pane .m019-assignments{margin:0;min-width:0}
+.member-detail-pane fieldset label,.member-detail-pane .m019-member-form fieldset label{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:8px}
+.member-detail-pane input[type=checkbox]{width:20px;min-width:20px;height:20px;min-height:20px}
+.member-detail-pane input:not([type=checkbox]){max-width:100%;box-sizing:border-box}
+@media(max-width:760px){.member-workspace{display:block}.member-detail-pane{display:none}.member-detail-open .member-list-pane{display:none}.member-detail-open .member-detail-pane{display:block;max-height:none}.member-list-pane{max-height:none}}
