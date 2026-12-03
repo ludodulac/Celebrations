@@ -4177,15 +4177,12 @@ async function editAccess(kind,p){
  try{
   ensureMemberPanel();
   if(dirty||db._serverPending){save();await serverSave();if(db._serverPending)return}
-  const current=await memberPanel.readContent(),types=await memberPanel.categories();
+  const current=await memberPanel.readContent();
   const old=kind==='celebration'?current.celebrationAccessPolicy:p.accessPolicy||{mode:'PUBLIC'};
-  const active=types.filter(t=>!t.disabled);
-  const fields=[{name:'mode',label:'Accès',radio:true,value:old.mode==='PUBLIC'?'PUBLIC':'PRIVATE',options:[['PUBLIC','Public'],['PRIVATE','Privé']]}];
-  if(active.length)fields.push({name:'scope',label:'Si privé',radio:true,value:old.mode==='SELECTED_TYPES'?'selected':'registered',options:[['registered','Tous les inscrits à cette célébration'],['selected','Catégories sélectionnées']]},{name:'types',label:'Catégories',multiple:true,value:old.typeIds||[],options:active.map(t=>[t.id,t.name])});
+  const fields=[{name:'mode',label:'Accès',radio:true,value:old.mode==='PUBLIC'?'PUBLIC':'PRIVATE',options:[['PUBLIC','Public'],['PRIVATE','Réservé aux inscrits à cette célébration']]}];
   const result=await siteDialog({title:kind==='celebration'?'Accès à la célébration':'Accès à la page',fields,confirm:'Enregistrer'});
   if(!result)return;
-  const accessPolicy=result.mode==='PUBLIC'?{mode:'PUBLIC'}:result.scope==='selected'?{mode:'SELECTED_TYPES',typeIds:result.types}:{mode:'ALL_PRIVATE_TYPES'};
-  if(accessPolicy.mode==='SELECTED_TYPES'&&!accessPolicy.typeIds.length){siteNotice('Choisissez au moins une catégorie.');return}
+  const accessPolicy=result.mode==='PUBLIC'?{mode:'PUBLIC'}:{mode:'ALL_PRIVATE_TYPES'};
   await memberPanel.commandContent(kind==='celebration'?'celebration-access':'page-access',{...(kind==='page'?{id:p.id}:{}),accessPolicy});
   await serverLoad();await refreshPrivateCatalogue();render();
   status.textContent=kind==='page'?'Accès enregistré. Publiez la page quand elle sera prête.':'Accès enregistré.';
