@@ -7,7 +7,7 @@ import {handlePreparationDemo,STAGES} from '../migration/cloudflare/editor-demo-
 const ORIGIN='https://ronde-des-archanges-universelle.eu';
 const SRC='/media/new/12345678-1234-4234-8234-123456789abc.jpg';
 const ID='image|'+SRC;
-const OLD_SRC='/media/media/archives/Programme.docx',OLD_ID='file|'+OLD_SRC;
+const OLD_SRC='/media/media/archives/Programme.pdf',OLD_ID='pdf|'+OLD_SRC;
 const rows={
  celebrations:[{id:101,archangel:'Michaël',year:'2026',status:'active'}],
  steps:STAGES.map((x,i)=>({id:i+1,celebration_id:101,label:x.label,
@@ -49,7 +49,7 @@ try{
     return json({ok:true,revision,hiddenMediaUrls:archived?[OLD_SRC]:[],items:[
      ...(!deleted?[{id:ID,type:'image',src:SRC,name:'Illustration inutilisée',source:'uploaded',
       general:false,publicLink,canDelete:!publicLink,uses:[]}]:[]),
-     ...(!archived?[{id:OLD_ID,type:'file',src:OLD_SRC,name:'Ancien document',
+     ...(!archived?[{id:OLD_ID,type:'pdf',src:OLD_SRC,name:'Ancien document.pdf',
       source:'historical',canDelete:false,uses:[]}]:[])
     ]});
    }
@@ -97,6 +97,21 @@ try{
   assert.equal(await card.getByRole('button',{name:'🔗 Copier l’URL'}).count(),0);
   assert.equal(await card.getByRole('button',{name:'Supprimer',exact:true}).count(),1);
   const historical=page.locator('.global-media-card').filter({hasText:'Ancien document'});
+  const bottomGap=locator=>locator.evaluate(el=>Math.round(el.getBoundingClientRect().bottom-
+   el.querySelector('.file-actions').getBoundingClientRect().bottom));
+  for(const entry of [card,historical]){
+   const gap=await bottomGap(entry);
+   console.log('MEDIA_CARD_BOTTOM '+(mobile?'mobile':'desktop')+' '+gap);
+   assert.ok(gap>=0&&gap<=10,'Only a small inset belongs under the last action row: '+gap+'px');
+   assert.ok((await entry.getByRole('button',{name:'Supprimer',exact:true}).boundingBox()).height>=(mobile?42:34),
+    'Keep comfortable action targets');
+  }
+
+  const pdfPreview=historical.locator('.library-preview summary');
+  await pdfPreview.click();
+  await historical.locator('.library-preview iframe').waitFor();
+  await pdfPreview.click();
+  assert.equal(await historical.locator('.library-preview iframe').isVisible(),false);
   const unusedOnly=page.getByRole('checkbox',{name:'Fichiers inutilisés uniquement'});
   await unusedOnly.check();
   assert.equal(await historical.isVisible(),false);

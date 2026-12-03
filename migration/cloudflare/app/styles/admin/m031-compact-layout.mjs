@@ -354,14 +354,14 @@ export const M031_COMPACT_LAYOUT_CSS = `
  .stage-editor.m031-compact .m048-image-preview{max-height:230px}
 }
 
-/* The administration catalogue keeps one compact row per file inside each card. */
+/* Catalogue cards grow with their contents, not the generic card minimum. */
 .stage-editor.m031-compact .compact-media-library.cards{
  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));
- gap:8px;align-items:start
+ gap:6px;align-items:start
 }
 .stage-editor.m031-compact .compact-media-library>.card{
  display:grid;grid-template-columns:minmax(0,1fr);gap:8px;
- padding:8px 9px;margin:0;min-width:0;align-items:start
+ padding:6px 8px;margin:0;min-width:0;min-height:0;align-items:start
 }
 .stage-editor.m031-compact .compact-media-library>.card[hidden]{display:none}
 .stage-editor.m031-compact .compact-media-library>.has-media-thumb{
