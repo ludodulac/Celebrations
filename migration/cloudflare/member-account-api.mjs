@@ -51,6 +51,7 @@ export async function getMemberAccessStatus(db,personId){
 const audit=(db,actor,action,id)=>query(db,
  'INSERT INTO celebrations_directory_admin_audit(id,actor_email,action,target_id) VALUES(?,?,?,?)',
  'audit:'+crypto.randomUUID(),actor,action,id);
+export class HistoricalMemberAccountError extends Error {}
 export async function inviteMember(db,env,personId,actor,{send=true,language='fr'}={}){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid invitation');
  const person=await query(db,'SELECT email_normalized AS email FROM celebrations_directory_people WHERE id=?',personId).first();
@@ -65,7 +66,7 @@ export async function inviteMember(db,env,personId,actor,{send=true,language='fr
  if(binding?.status==='invited'&&participant?.password_hash)
   throw new RangeError('Invitation à vérifier : un mot de passe existe déjà sans activation');
  // Never silently attach an EXISTING password-protected historical account.
- if(participant?.password_hash&&!linked)throw new RangeError('Compte historique : validez d’abord le rapprochement d’identité dans Membres');
+ if(participant?.password_hash&&!linked)throw new HistoricalMemberAccountError('Compte historique déjà protégé par un mot de passe');
  if(linked&&(linked.person_id!==personId||linked.participant_email!==e))throw new RangeError('Compte déjà associé à une autre identité : vérification indépendante nécessaire');
  if(binding&&binding.participant_email!==e)throw new RangeError('Adresse modifiée : vérification administrative nécessaire');
  const claimId='claim:'+crypto.randomUUID();

@@ -125,6 +125,31 @@ test('M020-D — activation, session cookie, two celebrations, reset and immedia
   assert.equal(f.sqlite.prepare('PRAGMA foreign_key_check').all().length,0);
  }finally{mock.restore();f.sqlite.close()}
 });
+test('Member admin explains a historical account conflict without resetting it',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ const send=(personId,admin=true)=>production.fetch(new Request(BASE+'/api/admin/member-directory',{
+  method:'POST',headers:{origin:BASE,'content-type':'application/json',...(admin?{authorization:'Bearer '+ADMIN}:{})},
+  body:JSON.stringify({action:'invite_member',personId,verified:true})
+ }),f.env);
+ try{
+  const oldHash='existing-password-hash-fixture';
+  f.sqlite.prepare('INSERT INTO celebrations_participants(email,password_hash) VALUES(?,?)').run(MAIL,oldHash);
+  const denied=await send(P,false);
+  assert.equal(denied.status,401);
+  assert.doesNotMatch(await denied.text(),/ancien compte membre/);
+  const conflict=await send(P);
+  assert.equal(conflict.status,409);
+  assert.match((await conflict.json()).error,/déjà utilisée par un ancien compte membre/);
+  assert.equal(f.sqlite.prepare('SELECT password_hash FROM celebrations_participants WHERE email=?').get(MAIL).password_hash,oldHash);
+  for(const table of ['celebrations_directory_identity_links','celebrations_member_invitation_bindings','celebrations_member_email_tokens'])
+   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,0);
+  f.sqlite.prepare('INSERT INTO celebrations_directory_people(id,email_normalized) VALUES(?,?)').run(Q,'new@example.invalid');
+  f.sqlite.prepare('INSERT INTO celebrations_directory_person_celebrations(person_id,celebration_id) VALUES(?,?)').run(Q,41);
+  const fresh=await send(Q);
+  assert.equal(fresh.status,200);
+  assert.match((await fresh.json()).result.activationToken,/^[a-f0-9]{64}$/);
+ }finally{mock.restore();f.sqlite.close()}
+});
 test('M020-D — no implicit identity linking, no live mail without configuration',async()=>{
  const f=setup();
  try {

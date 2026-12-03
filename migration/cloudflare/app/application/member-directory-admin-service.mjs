@@ -3,7 +3,7 @@
 // Never trust role/type/person assertions from a browser for authorization.
 import {authorize} from '../../auth-api.mjs';
 import {m021DemoAllowed,m021DemoList,m021DemoCreate,m021DemoDelete} from './m021-demo-members.mjs';
-import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword} from '../../member-account-api.mjs';
+import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword,HistoricalMemberAccountError} from '../../member-account-api.mjs';
 import {createContactDirectoryD1,toD1CelebrationId}
   from '../persistence/contact-directory-d1.mjs';
 import {isDirectoryPersonId} from '../domain/contact-directory.mjs';
@@ -206,6 +206,8 @@ export async function handleMemberDirectoryAdmin(request,env,{
   } catch(e) {
     if(e instanceof SyntaxError || e instanceof TypeError)
       return error(400,'Requête invalide');
+    if(e instanceof HistoricalMemberAccountError) return error(409,
+      'Cette adresse est déjà utilisée par un ancien compte membre. Aucun lien d’activation n’a été créé. Pour un essai, choisissez une adresse jamais utilisée sur le site.');
     if(e instanceof RangeError) return error(404,'Élément inexistant');
     if(e instanceof DirectoryDuplicateEmailError)return error(409,'Cet e-mail existe déjà. Recherchez ce membre pour modifier sa fiche.');
     if(e instanceof DirectoryConflictError) return error(409,'Conflit de version : rechargez les données.');

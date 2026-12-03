@@ -17,9 +17,10 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
  const people=n('section');people.className='m019-people';
  shell.append(status,people);root.replaceChildren(shell);
  const call=async command=>{const r=await transport(command);if(!r?.ok)throw Object.assign(Error(r?.error||'Enregistrement impossible. Réessayez.'),{status:r?.status});return r.data??r.result??r};
- async function run(action,message='Enregistré.'){
+ async function run(action,message='Enregistré.',errorStatus=status){
   if(busy)return;busy=true;shell.inert=true;shell.setAttribute('aria-busy','true');status.textContent='Enregistrement…';
-  try{await action();await reload();status.textContent=message}catch(e){status.textContent=e.message}finally{busy=false;shell.inert=false;shell.removeAttribute('aria-busy')}
+  try{await action();await reload();status.textContent=message;return true}
+  catch(e){status.textContent='';errorStatus.textContent=e.message;return false}finally{busy=false;shell.inert=false;shell.removeAttribute('aria-busy')}
  }
  async function reload(){
   const attempt=++epoch;
@@ -209,24 +210,27 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
   const access=n('p','Accès : '+(stateLabel[data.access?.status]||'Invitation à préparer'));access.setAttribute('role','status');card.append(access);
   {
    const reset=data.access?.status==='active';
+   const inviteError=n('p');inviteError.setAttribute('role','alert');
    const invite=b(reset?'Générer un lien de réinitialisation':data.access?.status==='invited'?'Renouveler le lien d’activation':'Générer le lien d’activation',async()=>{
     const checked=await adminDialog(doc,{title:'Vérification administrative',message:'Confirmez que vous autorisez précisément cette personne et avez vérifié son identité indépendamment de la seule adresse e-mail.',confirm:'Générer le lien'});
     if(!checked)return;
+    inviteError.textContent='';
     let link='';
-    await run(async()=>{
+    const completed=await run(async()=>{
      const response=await call({method:'POST',action:reset?'reset_member_password':'invite_member',personId:id,verified:true});
      const result=response.result??response;
      if(result.status==='active'&&!reset)return;
      if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email)throw Error('Lien indisponible');
      link=doc.location.origin+'/?page=member-area#'+(reset?'reset':'activate')+'='+result.activationToken+'&email='+encodeURIComponent(result.email);
-    },'Invitation préparée.');
+    },'Invitation préparée.',inviteError);
+    if(!completed)return;
     await showAssignments(id);
     if(link){
      const current=people.querySelector('.m019-assignments');
      if(current){const field=input();field.value=link;field.readOnly=true;current.append(label('Lien personnel valable 24 heures — à transmettre uniquement à cette personne',field),b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);status.textContent='Lien copié.'}catch{field.select();status.textContent='Sélectionnez et copiez le lien.'}}));}
     }
    });
-   card.append(invite);
+   card.append(invite,inviteError);
   }
   if(data.access?.status==='active'||data.access?.status==='invited'){
    card.append(b('Révoquer l’accès',async()=>{
