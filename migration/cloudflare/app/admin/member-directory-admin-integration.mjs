@@ -226,7 +226,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   const data=await call({method:'GET',action:'person_detail',personId:id});if(attempt!==detailEpoch||destroyed)return;
   selected=id;
   const card=n('section');card.className='card m019-assignments';card.tabIndex=-1;
-  card.append(n('h3','Inscriptions de '+(data.person.givenName||data.person.emailNormalized)),b('Modifier',()=>void editPerson(id)),b('Retour à la liste',()=>{++detailEpoch;detailPane.replaceChildren(n('p','Sélectionnez un membre.'));workspace.classList.remove('member-detail-open')}));
+  card.append(n('h3','Inscriptions de '+(data.person.givenName||data.person.emailNormalized)),b('Retour à la liste',()=>{++detailEpoch;detailPane.replaceChildren(n('p','Sélectionnez un membre.'));workspace.classList.remove('member-detail-open')}));
   const stateLabel={not_invited:'Invitation à préparer',invited:'Invitation à activer',active:'Compte activé',revoked:'Accès révoqué'};
   const access=n('p','Accès : '+(stateLabel[data.access?.status]||'Invitation à préparer'));access.setAttribute('role','status');card.append(access);
   {
@@ -246,7 +246,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     await showAssignments(id);
     if(link){
      const current=people.querySelector('.m019-assignments');
-     if(current){const field=input();field.value=link;field.readOnly=true;field.maxLength=2048;current.prepend(label('Lien personnel valable 24 heures — à transmettre uniquement à cette personne',field),b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);status.textContent='Lien copié.'}catch{field.select();status.textContent='Sélectionnez et copiez le lien.'}}));}
+     if(current){const dialog=n('dialog');dialog.className='admin-dialog';const field=input();field.value=link;field.readOnly=true;field.maxLength=2048;const copy=b('Copier le lien',async()=>{try{await doc.defaultView.navigator.clipboard.writeText(link);copy.textContent='Lien copié'}catch{field.select()}});dialog.append(n('h2','Lien personnel'),label('Valable 24 heures — à transmettre uniquement à cette personne',field),copy,b('Fermer',()=>dialog.close()));dialog.addEventListener('close',()=>dialog.remove(),{once:true});doc.body.append(dialog);dialog.showModal();}
     }
    });
    card.append(invite);
@@ -258,17 +258,25 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     await run(()=>call({method:'POST',action:'revoke_member',personId:id}),'Accès révoqué.');await showAssignments(id);
    }));
   }
-  const form=n('form'),checks=[];
+  const form=n('form'),checks=[],enrollments=[];
+  const given=input('text',data.person.givenName),family=input('text',data.person.familyName),email=input('email',data.person.emailNormalized);
+  given.required=family.required=email.required=true;
+  form.append(label('Prénom',given),label('Nom',family),label('E-mail',email));
   const typeBox=n('fieldset');typeBox.append(n('legend','Catégories'));
   for(const type of types){const check=input('checkbox');check.checked=data.types.some(t=>t.typeId===type.id);check.disabled=!!type.disabled;checks.push([type,check]);typeBox.append(label(type.name+(type.disabled?' (désactivée)':''),check))}
-  const save=b('Enregistrer les catégories');save.type='submit';form.append(typeBox,save);
-  form.onsubmit=e=>{e.preventDefault();void run(()=>call({method:'POST',action:'set_person_types',personId:id,expectedRevision:data.person.revision,typeIds:checks.filter(([,c])=>c.checked).map(([t])=>t.id)}),'Catégories enregistrées.').then(()=>showAssignments(id))};card.append(form);
-  for(const link of data.celebrations){const row=n('p',celebrationName(link.celebrationId));row.append(b('Retirer l’inscription',async()=>{
-   if(!await adminDialog(doc,{title:'Retirer l’inscription',message:'Ce membre perdra l’accès à '+celebrationName(link.celebrationId)+'.',confirm:'Retirer'}))return;
-   await run(()=>call({method:'POST',action:'remove_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:link.celebrationId}),'Inscription retirée. Le compte reste actif.');await showAssignments(id);
-  }));card.append(row)}
-  const available=names.filter(([cid])=>!data.celebrations.some(l=>String(l.celebrationId)===cid));
-  if(available.length){const addForm=n('form'),target=select(available),add=b('Ajouter une inscription');add.type='submit';addForm.append(label('Célébration',target),add);addForm.onsubmit=e=>{e.preventDefault();void run(()=>call({method:'POST',action:'add_celebration',personId:id,expectedRevision:data.person.revision,celebrationId:target.value}),'Inscription ajoutée.').then(()=>showAssignments(id))};card.append(addForm)}
+  const celebrationBox=n('fieldset');celebrationBox.append(n('legend','Célébrations'));
+  for(const [cid,title] of names){const check=input('checkbox');const before=data.celebrations.some(l=>String(l.celebrationId)===cid);check.checked=before;enrollments.push({cid,check,before});celebrationBox.append(label(title,check))}
+  const save=b('Enregistrer les modifications');save.type='submit';form.append(typeBox,celebrationBox,save);
+  form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;
+   void run(async()=>{
+    let fresh=data;
+    const mutate=async command=>{await call({method:'POST',personId:id,expectedRevision:fresh.person.revision,...command});fresh=await call({method:'GET',action:'person_detail',personId:id})};
+    if(given.value.trim()!==data.person.givenName||family.value.trim()!==data.person.familyName||email.value.trim()!==data.person.emailNormalized)await mutate({action:'update_person',changes:{givenName:given.value.trim(),familyName:family.value.trim(),email:email.value.trim()}});
+    const ids=checks.filter(([,c])=>c.checked).map(([t])=>t.id);
+    if(JSON.stringify(ids.slice().sort())!==JSON.stringify(data.types.map(t=>t.typeId).sort()))await mutate({action:'set_person_types',typeIds:ids});
+    for(const {cid,check,before} of enrollments)if(check.checked!==before)await mutate({action:check.checked?'add_celebration':'remove_celebration',celebrationId:cid});
+   },'Fiche enregistrée.').then(()=>showAssignments(id));
+  };card.append(form);
   const claims=await call({method:'GET',action:'pending_claims'});
   for(const claim of claims.filter(c=>c.personId===id)){
    const row=n('p','Connexion en attente : '+claim.participantEmail);
