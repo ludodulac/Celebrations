@@ -1,7 +1,7 @@
 // M018-B — visitor navigation contract, no network, D1, R2 or production writes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectAuthorizedMemberPages} from '../migration/cloudflare/app/domain/member-visitor-navigation.mjs';
+import {projectAuthorizedMemberPages,celebrationStageNavigation} from '../migration/cloudflare/app/domain/member-visitor-navigation.mjs';
 
 const gabriel='90000002',michael='90000001';
 const cat1='page:11111111-1111-4111-8111-111111111111';
@@ -74,4 +74,27 @@ test('Canonical site links permit public stages and authorized standard member p
  const p={id:'programme-41',name:'Programme',celebrationId:'41',languageId:'fr'};
  assert.equal(projectAuthorizedMemberPages({pages:[p]},'fr').length,1);
  assert.equal(projectAuthorizedMemberPages({pages:[{...p,celebrationId:'42'}]},'fr').length,0);
+});
+
+
+test('Celebration stage navigation combines published and authorized entries without crossing celebrations',()=>{
+ const id='102',other='101';
+ const publicPages=[
+  {id:'accueil-celebration-102',group:'celebration',name:'Accueil de la célébration'},
+  {id:'mercredi-102',group:'celebration',name:'Mercredi'},
+  {id:'neutral-accueil-general',group:'page',name:'Accueil général'}
+ ];
+ const extra='extra-11111111-1111-4111-8111-111111111111-102';
+ const entries=projectAuthorizedMemberPages({pages:[
+  {id:extra,name:'Page ajoutée',celebrationId:id,languageId:'fr'},
+  {id:'preparation-102',name:'Préparation',celebrationId:id,languageId:'fr'},
+  {id:'mercredi-102',name:'Mercredi privé en double',celebrationId:id,languageId:'fr'},
+  {id:'jeudi-101',name:'Jeudi de Michaël',celebrationId:other,languageId:'fr'},
+  {id:extra,name:'Page mal rattachée',celebrationId:other,languageId:'fr'}
+ ]},'fr');
+ assert.equal(entries.length,4,'a custom page ID must match its celebration');
+ assert.deepEqual(celebrationStageNavigation(publicPages,entries,id).map(p=>[p.name,p.isMemberPage]),[
+  ['Accueil de la célébration',false],['Préparation',true],['Mercredi',false],['Page ajoutée',true]
+ ]);
+ assert.deepEqual(celebrationStageNavigation(publicPages,[],id).map(p=>p.name),['Accueil de la célébration','Mercredi']);
 });

@@ -31,6 +31,7 @@ jobs:
       - run: node scripts/test-member-category-browser.mjs
       - run: node scripts/test-enrollment-admin-browser.mjs
       - run: node scripts/test-member-directory-layout-browser.mjs
+      - run: node scripts/test-visitor-celebration-member-menu-browser.mjs
       - run: node scripts/test-celebration-rail-browser.mjs
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py

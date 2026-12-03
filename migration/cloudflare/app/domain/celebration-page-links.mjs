@@ -4,8 +4,9 @@ export function createCelebrationPageLinks(){
  const validCelebration=id=>/^[1-9][0-9]{0,7}$/.test(String(id));
  const uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
  const privateId=new RegExp('^page:'+uuid+'$');
+ const customId=new RegExp('^extra-'+uuid+'-([1-9][0-9]{0,7})$');
  const canonicalPrivateId=(pageId,celebrationId)=>validCelebration(celebrationId)&&
-  (privateId.test(pageId)||stages.some(slug=>pageId===slug+'-'+celebrationId));
+  (privateId.test(pageId)||customId.exec(pageId)?.[1]===String(celebrationId)||stages.some(slug=>pageId===slug+'-'+celebrationId));
  function publicHref(page,celebrationId){
   if(typeof page?.id!=='string')return '';
   const query=new URLSearchParams();
