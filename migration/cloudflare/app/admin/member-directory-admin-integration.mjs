@@ -14,7 +14,8 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
  const celebrationName=id=>names.find(x=>x[0]===String(id))?.[1]||'Célébration archivée';
  let types=[],members=[],memberships=[],selected='',search='',celebrationId='',typeId='',cursor='',cursors=[],next=null,busy=false,destroyed=false,epoch=0;
  const demoHost=globalThis.location?.hostname==='celebrations-m016-admin-preprod.rondes.workers.dev';
- let demoMembers=[],demoLoaded=false;
+ let demoMembers=[],demoLoaded=false,detailEpoch=0;
+ const workspace=n('div'),directory=n('div'),detailPane=n('section');workspace.className='member-workspace';directory.className='member-list-pane';detailPane.className='member-detail-pane';
  const shell=n('section');shell.className='member-directory-009b';
  const status=n('p','Chargement…');status.setAttribute('role','status');
  const people=n('section');people.className='m019-people';
@@ -86,11 +87,12 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   card.append(form,list,visit);people.append(card);
  }
  function renderPeople(){
-  people.replaceChildren();
+  const scroll=directory.querySelector('.m019-member-list')?.scrollTop||0;
+  people.replaceChildren();directory.replaceChildren();
   const heading=n('div');heading.className='m019-member-header';
   const title=n('h2','Membres');
   const addMember=b('+ Ajouter un membre',()=>{
-    form.hidden=!form.hidden;
+    ++detailEpoch;detailPane.replaceChildren(form);workspace.classList.add('member-detail-open');form.hidden=false;
     addMember.setAttribute('aria-expanded',String(!form.hidden));
     if(!form.hidden){given.focus();form.scrollIntoView?.({block:'nearest'});}
   });
@@ -125,9 +127,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     }
     selected=result.id||result.result?.id||'';search='';cursor='';cursors=[];
     celebrationId='';typeId='';
-   },'Membre enregistré.');
+   },'Membre enregistré.').then(()=>{if(selected)void showAssignments(selected).catch(e=>status.textContent=e.message)});
   };
-  people.append(form);
+  if(!detailPane.childNodes.length)detailPane.append(n('p','Sélectionnez un membre ou ajoutez-en un.'));
   renderDemoMembers();
 
   const filter=n('form');filter.className='m019-filters';
@@ -171,7 +173,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   const pageInfo=n('p','Page '+(cursors.length+1)+' · '+members.length+
     (members.length>1?' membres affichés':' membre affiché'));
   pageInfo.className='m019-page-info';pageInfo.setAttribute('aria-live','polite');
-  people.append(pageInfo);
+  directory.append(pageInfo);
   const list=n('div');list.className='m019-member-list';
   if(!members.length){
     list.append(n('p',search||celebrationId||typeId
@@ -191,7 +193,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
       badge.className='m019-member-categories';row.append(badge);}
     list.append(row);
   }
-  people.append(list);
+  directory.append(list);
   if(cursors.length||next){
     const pager=n('div');pager.className='m019-pager';
     const back=b('Précédent',()=>{
@@ -200,8 +202,9 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     const forward=b('Suivant',()=>{
       cursors.push(cursor);cursor=next;void reload().catch(e=>status.textContent=e.message);
     });forward.disabled=!next;
-    pager.append(back,forward);people.append(pager);
+    pager.append(back,forward);directory.append(pager);
   }
+  workspace.replaceChildren(directory,detailPane);people.append(workspace);list.scrollTop=scroll;
  }
  async function editPerson(id){
   if(busy)return;
@@ -219,10 +222,11 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
   }catch(e){status.textContent=e.message}
  }
  async function showAssignments(id){
-  const data=await call({method:'GET',action:'person_detail',personId:id});
-  const old=people.querySelector('.m019-assignments');old?.remove();
+  const attempt=++detailEpoch;
+  const data=await call({method:'GET',action:'person_detail',personId:id});if(attempt!==detailEpoch||destroyed)return;
+  selected=id;
   const card=n('section');card.className='card m019-assignments';card.tabIndex=-1;
-  card.append(n('h3','Inscriptions de '+(data.person.givenName||data.person.emailNormalized)),b('Modifier',()=>void editPerson(id)),b('Fermer',()=>card.remove()));
+  card.append(n('h3','Inscriptions de '+(data.person.givenName||data.person.emailNormalized)),b('Modifier',()=>void editPerson(id)),b('Retour à la liste',()=>{++detailEpoch;detailPane.replaceChildren(n('p','Sélectionnez un membre.'));workspace.classList.remove('member-detail-open')}));
   const stateLabel={not_invited:'Invitation à préparer',invited:'Invitation à activer',active:'Compte activé',revoked:'Accès révoqué'};
   const access=n('p','Accès : '+(stateLabel[data.access?.status]||'Invitation à préparer'));access.setAttribute('role','status');card.append(access);
   {
@@ -273,7 +277,7 @@ export function mountMemberDirectoryAdmin(root,{transport,styleNonce,celebration
     if(decision)await run(()=>call({method:'POST',action:'review_claim',claimId:claim.claimId,approve:true,verificationMethod:decision.method}),'Identité vérifiée.');
    }),b('Refuser',()=>void run(()=>call({method:'POST',action:'review_claim',claimId:claim.claimId,approve:false}),'Demande refusée.')));card.append(row);
   }
-  people.append(card);card.focus();
+  if(attempt!==detailEpoch||destroyed)return;detailPane.replaceChildren(card);workspace.classList.add('member-detail-open');card.focus({preventScroll:true});
  }
  function renderCategories(){
   categories.replaceChildren(n('h2','Catégories'));
