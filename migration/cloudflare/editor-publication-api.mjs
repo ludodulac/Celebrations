@@ -599,9 +599,10 @@ export async function handleEditorMedia(request,env){
    // Never claim that such an object appears nowhere.
    usageUnknown:(!item.uses||item.uses.length===0)&&inSavedContent(state,item.src)
   }));
-  const hiddenMediaUrls=(state.mediaCatalogue||[]).filter(x=>x?.hiddenFromLibrary===true&&
-   typeof x.src==='string').map(x=>x.src).slice(0,2000);
-  return json({ok:true,items:items.filter(x=>x.hiddenFromLibrary!==true),
+  const hidden=new Set((state.mediaCatalogue||[]).filter(x=>x?.hiddenFromLibrary===true&&
+   typeof x.src==='string').map(x=>x.src));
+  const hiddenMediaUrls=[...hidden];
+  return json({ok:true,items:items.filter(x=>x.hiddenFromLibrary!==true&&!hidden.has(x.src)),
    hiddenMediaUrls,revision:state.version,audioTypes:uniqueAudioTypes(state),
    videoTypes:VIDEO_TYPES});
  }
@@ -666,9 +667,9 @@ export async function handleEditorMedia(request,env){
      return err('Fichier non reconnu par le catalogue',404);
     const refs=await readLegacyMediaReferences(env.DB);
     const relative=src.slice('/media/'.length),basename=relative.split('/').pop();
-    if(!(refs instanceof Set)||![src,relative,basename].some(value=>refs.has(value)||
-       [...refs].some(record=>record.endsWith('/'+value))))
-     return err('Fichier historique non identifié',404);
+    const matchesLegacy=refs instanceof Set&&[...refs].some(key=>key===src||key===relative||
+      key.split('/').map(encodeURIComponent).join('/')===relative);
+    if(!matchesLegacy)return err('Fichier historique non identifié',404);
     candidate={id:input.id,type,src,name:basename,source:'historical'};
    }
    target={id:candidate.id,type:candidate.type,src:candidate.src,name:candidate.name,
@@ -687,7 +688,6 @@ export async function handleEditorMedia(request,env){
    // A used file is removed from the ADMIN picker/library without deleting
    // the R2 object or breaking published pages / D1 / private references.
    // Physical deletion remains a separate strictly guarded operation.
-   if(target.type!=='image')return err('Retrait réservé aux images',400);
    target.hiddenFromLibrary=true;
   }
   if(!await writeEditorState(env.EDITOR_BUCKET,current,state))

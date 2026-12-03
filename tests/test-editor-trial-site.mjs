@@ -139,7 +139,7 @@ test('video thumbnails have small bold captions under them, not titles in boxed 
 
 test('Visitor menu keeps custom pages in author order without a global media library',()=>{
  const script=TRIAL_SITE_CLIENT;
- const start=script.indexOf("const general=el('general-navigation');general.replaceChildren();");
+ const start=script.indexOf("const general=el('general-navigation');");
  const end=script.indexOf("const menu=el('menu-toggle')",start);
  assert.ok(start>=0&&end>start,'Visitor navigation builder is present');
  const nav=script.slice(start,end);
@@ -173,8 +173,8 @@ test('Reader preview scopes archangel frame to celebration pages only',()=>{
 test('Server PDF cards expose protected archive or delete controls',()=>{
  const src=readFileSync(new URL('../migration/cloudflare/editor-demo-client.mjs',import.meta.url),'utf8');
  assert.ok(src.includes("controls.append(b('Supprimer',()=>void removeMediaFromAdmin(record,refs),'sm'))"));
- assert.ok(src.includes("if(hasImage)historicalActions.append(b('Supprimer',()=>void removeMediaFromAdmin(known,refs),'sm'))"));
- assert.ok(src.includes("const action=used?'archive':'delete'"));
+ assert.ok(src.includes("historicalActions.append(b('Supprimer',()=>void removeMediaFromAdmin(known,refs),'sm'))"));
+ assert.ok(src.includes("const action=retained?'archive':'delete'"));
 });
 
 

@@ -288,3 +288,27 @@ test('general visitor library extracts real videos from published links, never a
  assert.ok(videoMediaUrl('https://vimeo.com/123456789'));
  assert.ok(videoMediaUrl('https://www.dailymotion.com/video/x123456'));
 });
+
+test('all old media families can be removed from admin across sessions without changing their uses',async()=>{
+ const bucket=new Bucket(),e=await env(bucket),cookie=await signedCookie();
+ const paths=[['audio','media/archives/Chant d’hiver.mp3'],['pdf','media/archives/Programme.pdf'],['video','media/archives/Conférence.mp4'],['file','media/archives/Texte.docx'],['image','media/archives/Image.jpg']];
+ e.DB={prepare(){return {async all(){return {results:paths.map(([,storage_path])=>({storage_path}))}}}}};
+ const draftBefore=(await readEditorState(bucket)).state.drafts;
+ const api=host+'/api/editor-media';
+ const archive=(id,expectedRevision)=>handleEditorMedia(new Request(api+'?action=archive',{method:'POST',
+  headers:{origin:host,cookie,'content-type':'application/json'},body:JSON.stringify({id,expectedRevision})}),e);
+ const bad=await archive('pdf|/media/other/Programme.pdf',1);
+ assert.equal(bad.status,404,'a same-named unrelated path must never be accepted');
+ for(const [type,raw] of paths){
+  const src='/media/'+raw.split('/').map(encodeURIComponent).join('/');
+  const expectedRevision=(await readEditorState(bucket)).state.version;
+  const res=await archive(type+'|'+src,expectedRevision);
+  assert.equal(res.status,200,await res.clone().text());
+  assert.equal((await res.json()).retainedOnPages,true);
+  const otherSession=await handleEditorMedia(new Request(api,{headers:{cookie:await signedCookie()}}),e);
+  const catalogue=await otherSession.json();
+  assert.ok(catalogue.hiddenMediaUrls.includes(src));
+  assert.ok(!catalogue.items.some(x=>x.src===src));
+ }
+ assert.deepEqual((await readEditorState(bucket)).state.drafts,draftBefore);
+});

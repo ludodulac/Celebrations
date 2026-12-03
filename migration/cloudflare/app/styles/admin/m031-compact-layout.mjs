@@ -353,4 +353,61 @@ export const M031_COMPACT_LAYOUT_CSS = `
  .stage-editor.m031-compact .m048-home-images{grid-template-columns:minmax(0,1fr)}
  .stage-editor.m031-compact .m048-image-preview{max-height:230px}
 }
+
+/* The administration catalogue keeps one compact row per file inside each card. */
+.stage-editor.m031-compact .compact-media-library.cards{
+ display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));
+ gap:8px;align-items:start
+}
+.stage-editor.m031-compact .compact-media-library>.card{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:8px;
+ padding:8px 9px;margin:0;min-width:0;align-items:start
+}
+.stage-editor.m031-compact .compact-media-library>.card[hidden]{display:none}
+.stage-editor.m031-compact .compact-media-library>.has-media-thumb{
+ grid-template-columns:clamp(72px,8vw,95px) minmax(0,1fr)
+}
+.stage-editor.m031-compact .compact-media-library .media-picture-link{
+ width:100%;margin:0;min-height:0;border-radius:6px;overflow:hidden
+}
+.stage-editor.m031-compact .compact-media-library .library-thumb{
+ display:block;width:100%;height:auto;min-height:0;max-height:76px;aspect-ratio:4/3;
+ object-fit:contain;margin:0;background:#f3f5f4
+}
+.stage-editor.m031-compact .compact-media-library .card.unused-file .library-thumb{
+ filter:none!important;opacity:1!important
+}
+.stage-editor.m031-compact .media-search-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.stage-editor.m031-compact .media-search-tools .media-search{flex:1 1 210px;min-width:0}
+.stage-editor.m031-compact .media-unused-filter{
+ display:inline-flex;align-items:center;gap:6px;min-height:42px;font-size:13px;font-weight:600;cursor:pointer
+}
+.stage-editor.m031-compact .media-unused-filter input{margin:0;inline-size:1rem;block-size:1rem}
+.stage-editor.m031-compact .compact-media-info{min-width:0;display:grid;gap:3px}
+.stage-editor.m031-compact .compact-media-info .media-card-title{
+ font-size:14px;line-height:1.28;margin:0;overflow-wrap:anywhere
+}
+.stage-editor.m031-compact .compact-media-info .file-usage-links{
+ margin:1px 0;gap:2px;line-height:1.25
+}
+.stage-editor.m031-compact .compact-media-info .file-location-link,
+.stage-editor.m031-compact .compact-media-info .file-location-nowhere{
+ padding:0;font-size:12px;line-height:1.3
+}
+.stage-editor.m031-compact .compact-media-info .library-preview,
+.stage-editor.m031-compact .compact-media-info .audio-type-file-selector{margin:0;min-width:0}
+.stage-editor.m031-compact .compact-media-info .library-preview audio,
+.stage-editor.m031-compact .compact-media-info .library-preview video{max-width:100%}
+.stage-editor.m031-compact .compact-media-info details summary{
+ font-size:12px;cursor:pointer;width:max-content;max-width:100%
+}
+.stage-editor.m031-compact .compact-media-info .file-actions{
+ display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:2px 0 0
+}
+.stage-editor.m031-compact .compact-media-info .file-actions .btn{
+ flex:0 0 auto;min-height:34px;padding:4px 7px;font-size:12px;line-height:1.2
+}
+@media(max-width:600px){
+ .stage-editor.m031-compact .compact-media-info .file-actions .btn{min-height:42px}
+}
 `;

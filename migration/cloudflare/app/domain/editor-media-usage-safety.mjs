@@ -34,7 +34,7 @@ export function inSavedContent(state,source){
 export async function readLegacyMediaReferences(db){
  if(!db||typeof db.prepare!=='function')return null;
  try{
-  const data=await db.prepare('SELECT storage_path,cover_storage_path,external_url FROM celebrations_contents').all();
+  const data=await db.prepare('SELECT storage_path,cover_storage_path,external_url FROM celebrations_contents UNION ALL SELECT NULL,NULL,url FROM celebrations_links').all();
   if(!Array.isArray(data?.results))return null;
   const refs=new Set();
   for(const row of data.results)
@@ -48,6 +48,8 @@ export async function readLegacyMediaReferences(db){
 export function canSafelyDeleteMedia(entry,state,legacyRefs){
  if(!entry||!CAN_DELETE.has(entry.source)||entry.general||entry.publicLink===true||
     !entry.src||!(legacyRefs instanceof Set))return false;
+ // Different catalogue types can name the same stored object.
+ if((state?.mediaCatalogue||[]).some(record=>record?.src===entry.src&&record.type!==entry.type))return false;
  if(inSavedContent(state,entry.src))return false;
  // Legacy D1 data is a second authority; check both old paths and URLs.
  const src=entry.src,relative=src.startsWith('/media/')?src.slice('/media/'.length):src;

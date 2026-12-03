@@ -143,7 +143,7 @@ test('M042: welcome button dimensions are optional, bounded and safely published
  const shown=publicSnapshot(bucket.data,'101').shared.pages[0];
  assert.equal(shown.homeEntryButton.width,300);
  assert.equal(shown.homeEntryButton.height,90);
- assert.match(DEMO_CLIENT,/Modifier le bouton « Bienvenue »/);
+ assert.match(DEMO_CLIENT,/Images de couverture et bouton « Bienvenue »/);
  assert.match(DEMO_CLIENT,/Hauteur \(pixels\)/);
  assert.match(DEMO_CLIENT,/Largeur \(pixels\)/);
  assert.ok(TRIAL_SITE_CLIENT.includes('welcomeButton.width'));

@@ -49,8 +49,14 @@ try{
    if(u.pathname==='/api/member-account'){
     const action=request.postDataJSON()?.action;
     if(action==='logout'){login=false;return route.fulfill({json:{ok:true}});}
+    if(action==='adopt_session'){login=true;return route.fulfill({json:{ok:true}});}
     if(login)return route.fulfill({json:{ok:true,expires_at:new Date(Date.now()+3600000).toISOString()}});
     return route.fulfill({status:401,json:{ok:false,error:'Compte non connecté'}});
+   }
+   if(u.pathname==='/api/auth'){
+    const action=request.postDataJSON()?.action;
+    if(action==='participant_begin')return route.fulfill({json:{ok:true,salt:'4'.repeat(64)}});
+    if(action==='participant_login_derived')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
    }
    if(u.pathname==='/api/participant/celebration-blocks')return route.fulfill({json:{pages:[]}});
    if(u.pathname==='/api/participant/space-pages')return route.fulfill({json:{pages:login?(access==='enrolled'?[special,out,preparation,preparation]:[out]):[],languages:[]}});
@@ -63,7 +69,15 @@ try{
    return route.fulfill({status:404,body:'test'});
   });
   const nav=page.getByRole('navigation',{name:'Pages de la célébration',exact:true});
+  const menu=page.locator('#general-navigation');
+  const menuToggle=page.locator('#menu-toggle');
+  const showMenu=async()=>{
+   if(!await menu.isVisible()){await menuToggle.focus();await menuToggle.press('Enter');}
+   await menu.waitFor();
+  };
   await page.goto(url);
+  assert.equal(await page.locator('.site-menu-bar > #member-connection').count(),0);
+  assert.equal(await menu.locator('#member-connection').count(),1);
   await nav.getByRole('button',{name:'Accueil de la célébration',exact:true}).waitFor();
   if(access==='enrolled'){
    await nav.getByRole('button',{name:'Préparation',exact:true}).waitFor();
@@ -82,18 +96,36 @@ try{
    await page.getByText('CONTENU PUBLIC Mercredi',{exact:true}).waitFor();
    assert.ok(!new URL(page.url()).searchParams.has('memberPage'));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'menu fits mobile');
-   await page.locator('#member-connection').click();
-   await page.getByRole('button',{name:'Se déconnecter',exact:true}).click();
+   await nav.getByRole('button',{name:'Préparation',exact:true}).click();
+   await page.getByText('CONTENU RÉSERVÉ Préparation',{exact:true}).waitFor();
+   await showMenu();
+   await menu.getByRole('button',{name:'Déconnexion',exact:true}).click();
+   assert.ok(!new URL(page.url()).searchParams.has('memberPage'));
+   await page.getByText('CONTENU PUBLIC Accueil de la célébration',{exact:true}).waitFor();
    await page.goto(url);
    await nav.getByRole('button',{name:'Accueil de la célébration',exact:true}).waitFor();
    assert.deepEqual(await nav.getByRole('button').allTextContents(),['Accueil de la célébration','Mercredi']);
   }else{
-   if(access==='other')await page.getByRole('button',{name:'Mes célébrations',exact:true}).waitFor();
+   await showMenu();
+   if(access==='other')await menu.getByRole('button',{name:'Déconnexion',exact:true}).waitFor();
+   else await menu.getByRole('button',{name:'Connexion',exact:true}).waitFor();
    assert.deepEqual(await nav.getByRole('button').allTextContents(),['Accueil de la célébration','Mercredi']);
    await page.goto(url+'&memberPage='+encodeURIComponent(preparation.id));
    await page.getByText('Accès refusé ou révoqué',{exact:true}).waitFor();
    assert.deepEqual(await nav.getByRole('button').allTextContents(),['Accueil de la célébration','Mercredi']);
    assert.deepEqual(requested,[]);
+   if(access==='anonymous'){
+    await page.goto(url);
+    await showMenu();
+    await menu.getByRole('button',{name:'Connexion',exact:true}).click();
+    await page.getByLabel('Adresse e-mail',{exact:true}).fill('test@example.invalid');
+    await page.getByLabel('Mot de passe',{exact:true}).fill('MotDePasseDeTest123!');
+    await page.getByRole('button',{name:'Se connecter',exact:true}).click();
+    await page.getByText('CONTENU PUBLIC Accueil de la célébration',{exact:true}).waitFor();
+    await showMenu();
+    await menu.getByRole('button',{name:'Déconnexion',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Mes célébrations',exact:true}).count(),0);
+   }
   }
   assert.deepEqual(errors,[]);
   console.log(`VISITOR_CELEBRATION_MENU_PASS ${width} ${access}`);

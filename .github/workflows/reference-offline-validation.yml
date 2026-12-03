@@ -25,6 +25,7 @@ jobs:
       - run: node --test tests/test_member_block_access.mjs tests/test_m020d_member_brevo.mjs tests/test_m018b_visitor_language_navigation.mjs tests/test_m020a_visitor_languages.mjs
       - run: node --test tests/test_m025_mp3_multipart.mjs tests/test_m026_real_mp3_detection.mjs tests/test-m020c-media-upload.mjs tests/test_editor_m10_footer_mp3_public_gallery.mjs
       - run: npm run test:reference
+      - run: node --test tests/test-editor-publication-media.mjs tests/test_m035_welcome_home_button.mjs tests/test_m048_responsive_home.mjs
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - run: node scripts/finalisation04_real_handlers_isolated_browser.mjs
@@ -32,6 +33,8 @@ jobs:
       - run: node scripts/test-enrollment-admin-browser.mjs
       - run: node scripts/test-member-directory-layout-browser.mjs
       - run: node scripts/test-visitor-celebration-member-menu-browser.mjs
+      - run: node scripts/test-home-cover-controls-browser.mjs
+      - run: node scripts/test-m032-media-browser.mjs
       - run: node scripts/test-celebration-rail-browser.mjs
       - run: npm run build:reference
       - run: python scripts/build_production_assets.py

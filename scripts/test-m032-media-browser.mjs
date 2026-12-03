@@ -7,6 +7,7 @@ import {handlePreparationDemo,STAGES} from '../migration/cloudflare/editor-demo-
 const ORIGIN='https://ronde-des-archanges-universelle.eu';
 const SRC='/media/new/12345678-1234-4234-8234-123456789abc.jpg';
 const ID='image|'+SRC;
+const OLD_SRC='/media/media/archives/Programme.docx',OLD_ID='file|'+OLD_SRC;
 const rows={
  celebrations:[{id:101,archangel:'Michaël',year:'2026',status:'active'}],
  steps:STAGES.map((x,i)=>({id:i+1,celebration_id:101,label:x.label,
@@ -23,7 +24,8 @@ const env={DB:{prepare(sql){return {bind(){return {async all(){
 const response=await handlePreparationDemo(new Request(ORIGIN+'/admin?celebration=101'),env);
 assert.equal(response.status,200);
 const adminHtml=await response.text();
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
+ ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
  for(const mobile of [false,true]){
   const context=await browser.newContext({
@@ -32,7 +34,7 @@ try{
    permissions:['clipboard-read','clipboard-write']
   });
   const page=await context.newPage(),errors=[];
-  let revision=14,publicLink=false,writeCount=0,deleted=false,deleteCount=0;
+  let revision=14,publicLink=false,writeCount=0,deleted=false,deleteCount=0,archived=false,archiveCount=0;
   page.on('pageerror',e=>errors.push(String(e.message)));
   await page.route(ORIGIN+'/**',async route=>{
    const req=route.request(),url=new URL(req.url()),path=url.pathname;
@@ -44,9 +46,17 @@ try{
      plans:[],localization:null,publishedCelebrationVisibility:{'101':'published'}});
    }
    if(path==='/api/editor-media'&&req.method()==='GET'){
-    return json({ok:true,items:deleted?[]:[{id:ID,type:'image',src:SRC,
-     name:'Illustration inutilisée',source:'uploaded',general:false,publicLink,
-     canDelete:!publicLink,uses:[]}]});
+    return json({ok:true,revision,hiddenMediaUrls:archived?[OLD_SRC]:[],items:[
+     ...(!deleted?[{id:ID,type:'image',src:SRC,name:'Illustration inutilisée',source:'uploaded',
+      general:false,publicLink,canDelete:!publicLink,uses:[]}]:[]),
+     ...(!archived?[{id:OLD_ID,type:'file',src:OLD_SRC,name:'Ancien document',
+      source:'historical',canDelete:false,uses:[]}]:[])
+    ]});
+   }
+   if(path==='/api/editor-media'&&req.method()==='POST'&&url.searchParams.get('action')==='archive'){
+    assert.deepEqual(req.postDataJSON(),{id:OLD_ID,expectedRevision:revision});
+    archived=true;archiveCount++;revision++;
+    return json({ok:true,revision,archived:true,retainedOnPages:true,item:{id:OLD_ID,src:OLD_SRC}});
    }
    if(path==='/api/editor-media'&&req.method()==='POST'&&url.searchParams.get('action')==='delete'){
     assert.equal(req.postDataJSON().id,ID);
@@ -74,6 +84,10 @@ try{
   await page.locator('[data-tab="media"]').click();
   const card=page.locator('.global-media-card').filter({hasText:'Illustration inutilisée'});
   await card.waitFor({state:'visible'});
+  const rect=await card.boundingBox(),thumb=await card.locator('.library-thumb').boundingBox();
+  assert.ok(rect.height<190,'Compact card height: '+rect.height);
+  assert.ok(thumb.width>=66&&thumb.height>=48&&thumb.height<=80,'Recognizable compact thumbnail: '+JSON.stringify(thumb));
+
   const imageLink=card.locator('.media-picture-link');
   assert.equal(await imageLink.getAttribute('href'),SRC);
   assert.equal(await imageLink.getAttribute('target'),'_blank');
@@ -82,6 +96,22 @@ try{
   assert.equal(await card.getByRole('button',{name:'🌍 Rendre le lien public'}).count(),0);
   assert.equal(await card.getByRole('button',{name:'🔗 Copier l’URL'}).count(),0);
   assert.equal(await card.getByRole('button',{name:'Supprimer',exact:true}).count(),1);
+  const historical=page.locator('.global-media-card').filter({hasText:'Ancien document'});
+  const unusedOnly=page.getByRole('checkbox',{name:'Fichiers inutilisés uniquement'});
+  await unusedOnly.check();
+  assert.equal(await historical.isVisible(),false);
+  assert.equal(await card.isVisible(),true);
+  await unusedOnly.uncheck();
+  await historical.getByRole('button',{name:'Supprimer',exact:true}).click();
+  const confirm=page.locator('.admin-dialog');
+  await confirm.getByText(/restera accessible sur les pages/).waitFor();
+  await confirm.getByRole('button',{name:'Annuler'}).click();
+  assert.equal(archiveCount,0);
+  await historical.getByRole('button',{name:'Supprimer',exact:true}).click();
+  await confirm.locator('button.primary').click();
+  await historical.waitFor({state:'detached'});
+  assert.equal(archiveCount,1);
+  assert.equal(deleteCount,0);
   await card.getByRole('button',{name:'Supprimer',exact:true}).click();
   await page.locator('.admin-dialog').waitFor({state:'visible'});
   assert.ok((await page.locator('.admin-dialog').innerText()).includes('Êtes-vous sûr de vouloir supprimer'));

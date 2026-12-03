@@ -22,19 +22,17 @@ export const PUBLIC_LANGUAGE_STYLE=`
 /* M027: label inside the EXISTING sticky menu bar, not an extra header.
    Grid allocates spare width to the title; ellipsis prevents overlap. */
 @media(min-width:701px){
- .site-menu-bar.has-nav-title{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content max-content;gap:12px;flex-wrap:nowrap}
+ .site-menu-bar.has-nav-title{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:12px;flex-wrap:nowrap}
  .site-nav-title{text-decoration:none!important;display:block;cursor:pointer}
  .site-nav-title:hover,.site-nav-title:focus-visible{text-decoration:underline!important;text-underline-offset:3px}
  .site-nav-title{grid-column:2;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#263747;font:650 clamp(14px,1.4vw,20px)/1.35 system-ui,sans-serif}
  .site-nav-title[data-align="left"]{justify-self:start;text-align:left}
  .site-nav-title[data-align="center"]{justify-self:center;text-align:center}
  .site-nav-title[data-align="right"]{justify-self:end;text-align:right}
- .site-menu-bar.has-nav-title #member-connection{grid-column:3}
- .site-menu-bar.has-nav-title #public-language-control{grid-column:4}
+ .site-menu-bar.has-nav-title #public-language-control{grid-column:3}
 }
 @media(max-width:700px){.site-nav-title{display:none!important}}
 #public-language-control{margin-left:auto;min-width:0}
-#member-connection{border:1px solid #35734d;background:#fff;color:#275638;padding:8px 12px;border-radius:8px;cursor:pointer;font:600 .95rem system-ui}
 #member-connection[hidden]{display:none!important}
 .public-language-selector{position:relative;font-size:.95rem}
 .public-language-selector>summary{cursor:pointer;display:flex;align-items:center;gap:7px;border:1px solid #cbd2d7;border-radius:8px;padding:7px 11px;background:#fff;color:#25313b;list-style:none}
@@ -84,7 +82,6 @@ export const M033_SPLASH_HOME_CSS=`
 body.is-splash-home{width:100%;margin:0!important;background:#fff!important}
 body.is-splash-home #site-identity,
 body.is-splash-home .site-menu-bar .site-menu-group,
-body.is-splash-home .site-menu-bar #member-connection,
 body.is-splash-home .site-menu-bar #public-language-control,
 body.is-splash-home #celebration-shortcuts,
 body.is-splash-home #stage-navigation,
@@ -328,7 +325,7 @@ export async function handleTrialSite(request,env){
 
 
  '<div class="site-menu-bar'+(navigation.title?' has-nav-title':'')+'"><div class="site-menu-group"><button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-haspopup="true" aria-controls="general-navigation">☰ Menu</button>'+
- '<nav id="general-navigation" class="general-navigation" aria-label="Pages hors célébration" hidden></nav></div>'+navigationHtml+'<button type="button" id="member-connection" hidden>Connexion membre</button><div id="public-language-control" aria-label="Langues du site"></div></div>'+
+ '<nav id="general-navigation" class="general-navigation" aria-label="Pages hors célébration" hidden><button type="button" id="member-connection" class="general-tab" hidden>Connexion</button></nav></div>'+navigationHtml+'<div id="public-language-control" aria-label="Langues du site"></div></div>'+
  '<nav class="celebration-shortcuts" id="celebration-shortcuts" aria-label="Célébration"></nav>'+
  '<nav class="steps" id="stage-navigation" aria-label="Pages de la célébration"></nav>'+
  '<main class="site-paper" id="site-paper"><div id="stage-main"></div></main>'+
