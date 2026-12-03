@@ -19,7 +19,7 @@ const types=[createMemberType({id:TYPE_A,name:'Première catégorie'}),
 const memberships=assignMemberTypes(MEMBER,[TYPE_A,TYPE_B],types);
 const principal={id:MEMBER,authenticated:true};
 const enrolled=[enrollInSpace(MEMBER,S)];
-const context={principal,types,memberships,enrollments:enrolled};
+const context={principal,types,memberships,enrollments:enrolled,celebrationEnrolled:true};
 const policy=(mode,typeIds)=>typeIds===undefined?{mode}:{mode,typeIds};
 const page=(accessPolicy,spaceId)=>({id:'page-001',celebrationId:C,
  ...(accessPolicy===undefined?{}:{accessPolicy}),
@@ -64,16 +64,22 @@ test('M002: PUBLIC does not require a login, including the legacy page shape',()
  assert.equal(canAccessPage(page(policy(ACCESS_MODES.PUBLIC)),anonymous),true);
 });
 
-test('M002: ALL_PRIVATE_TYPES needs verified login and at least one current type',()=>{
+test('M002: private policy requires verified login and celebration enrollment, not categories',()=>{
  const gate=policy(ACCESS_MODES.ALL_PRIVATE_TYPES);
  assert.equal(canAccessPolicy(gate,context),true);
  assert.equal(canAccessPolicy(gate,{}),false);
  assert.equal(canAccessPolicy(gate,{...context,principal:{id:MEMBER}}),false);
+ assert.equal(canAccessPolicy(gate,{...context,celebrationEnrolled:false}),false);
+ assert.equal(canAccessPolicy(gate,{principal,types,memberships}),false);
+ assert.equal(canAccessPolicy(gate,{...context,memberships:[],types:[]}),true);
+});
+
+test('M002: legacy categories never grant access without celebration enrollment',()=>{
+ const gate=policy(ACCESS_MODES.SELECTED_TYPES,[TYPE_A]);
+ assert.equal(canAccessPolicy(gate,context),true);
+ assert.equal(canAccessPolicy(gate,{...context,celebrationEnrolled:false}),false);
+ assert.equal(canAccessPolicy(gate,{principal,types,memberships}),false);
  assert.equal(canAccessPolicy(gate,{...context,memberships:[]}),false);
- assert.equal(canAccessPolicy(gate,{...context,types:[]}),false);
- assert.equal(canAccessPolicy(gate,{...context,types:[{...types[0],disabled:true}],
-  memberships:[memberships[0]]}),false);
- assert.equal(canAccessPolicy(gate,{...context,memberships:[{memberId:'other',typeId:TYPE_A}]}),false);
 });
 
 test('M002: SELECTED_TYPES means any selected type, rejects others and malformed rules',()=>{
@@ -161,10 +167,10 @@ test('M002: D1/R2 export-import preserves every stable ID, label relation and de
  assert.equal(imported.pages[0].id,'page-001');
  assert.equal(imported.pages[0].spaceId,S);
  assert.equal(canAccessPage(imported.pages[0],{
-  principal,types:imported.types,memberships:imported.memberships,
+  principal,celebrationEnrolled:true,types:imported.types,memberships:imported.memberships,
   enrollments:imported.enrollments,space:imported.spaces[0]}),true);
  assert.equal(canAccessPage(imported.pages[0],{
-  principal,types:imported.types,memberships:imported.memberships,
+  principal,celebrationEnrolled:true,types:imported.types,memberships:imported.memberships,
   enrollments:[],space:imported.spaces[0]}),false);
 });
 
