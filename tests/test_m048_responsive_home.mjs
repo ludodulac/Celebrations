@@ -45,7 +45,7 @@ test('published page carries canonical image choices, not private preview-only d
  assert.equal(publicPage.homeEntryButton.mobileImage,DEFAULT_HOME_ENTRY_BUTTON.mobileImage);
  assert.equal(publicPage.homeEntryButton.desktopImage,DEFAULT_HOME_ENTRY_BUTTON.desktopImage);
 });
-test('native picture chooses phone 9:16 or desktop 16:9 without duplicate images',()=>{
+test('native picture chooses phone 9:16 or desktop landscape without duplicate images',()=>{
  assert.doesNotThrow(()=>new Function(TRIAL_SITE_CLIENT));
  assert.doesNotThrow(()=>new Function(DEMO_CLIENT));
  assert.match(TRIAL_SITE_CLIENT,/make\('picture','m048-splash-picture'\)/);
@@ -64,7 +64,7 @@ test('administration offers both image proportions and existing media picker',()
  assert.match(source,/Choisir l’image téléphone/);
  assert.doesNotMatch(source,/Utiliser l’image de la page/);
  assert.match(source,/if\(x===legacyCoverBlock\)return/);
- assert.match(source,/16:9 \(ex\. 1920 × 1080\)/);
+ assert.match(source,/14:9 \(ex\. 1400 × 900\)/);
  assert.match(source,/9:16 \(ex\. 1080 × 1920\)/);
  assert.match(source,/showImagePicker\(imageTarget\)/);
  assert.match(source,/Appliquer l’accueil sur le site/);
@@ -72,11 +72,11 @@ test('administration offers both image proportions and existing media picker',()
 
 test('admin preview uses published viewport geometry and updates on image selection',()=>{
  assert.match(source,/m049-home-viewport/);
- assert.match(source,/l’image est affichée en entier/);
+ assert.match(source,/Image entière, sans recadrage/);
  assert.match(source,/390 × 844/);
  assert.match(source,/imageUpdates\.forEach\(update=>update\(\)\);modify\(\)/);
  const style=readFileSync(new URL('../migration/cloudflare/app/styles/admin/style.mjs',import.meta.url),'utf8');
- assert.match(style,/is-desktop\{aspect-ratio:auto\}/);
+ assert.match(style,/is-desktop\{aspect-ratio:1280 \/ 824\}/);
  assert.match(style,/aspect-ratio:390 \/ 782/);
  assert.match(style,/object-fit:cover!important/);
  assert.match(style,/object-position:center top!important/);

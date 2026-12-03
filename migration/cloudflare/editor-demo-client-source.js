@@ -3034,7 +3034,7 @@ function m035EntrySettings(homePage){
  const imageFields=n('div','m048-home-images');
  const imageUpdates=[],legacyCover=firstHomeCoverBlock(homePage.blocks)?.src||'';
  for(const [key,title,ratio] of [
-  ['desktopImage','Image d’accueil — ordinateur','16:9 (ex. 1920 × 1080)'],
+  ['desktopImage','Image d’accueil — ordinateur','14:9 (ex. 1400 × 900)'],
   ['mobileImage','Image d’accueil — téléphone','9:16 (ex. 1080 × 1920)']
  ]){
   const group=n('div','m048-image-field');
@@ -3044,7 +3044,7 @@ function m035EntrySettings(homePage){
   const desktop=key==='desktopImage';
   const frame=n('div','m049-home-viewport '+(desktop?'is-desktop':'is-mobile'));
   frame.setAttribute('role','img');
-  frame.setAttribute('aria-label','Aperçu du cadrage réel : '+title);
+  frame.setAttribute('aria-label','Aperçu : '+title);
   const thumb=n('img','m048-image-preview');
   thumb.alt='';
   thumb.loading='lazy';
@@ -3060,8 +3060,8 @@ function m035EntrySettings(homePage){
   imageUpdates.push(updateImage);updateImage();
   frame.append(thumb);
   group.append(frame,n('small','hint',desktop?
-   'Sur ordinateur, l’image est affichée en entier. Si elle dépasse l’écran, on peut faire défiler la page.':
-   'Simulation téléphone : écran 390 × 844, en-tête 62 px. Image recadrée comme sur le site.'));
+   'Image entière, sans recadrage. Aperçu sur un écran de 1440 × 900. Selon l’écran ou le format de l’image, des marges peuvent apparaître.':
+   'Simulation téléphone : écran 390 × 844, en-tête 62 px. Le recadrage peut varier selon le téléphone.'));
   const actions=n('div','file-actions');
   const choose=b(desktop?'Choisir l’image ordinateur':'Choisir l’image téléphone',()=>{
    const imageTarget={

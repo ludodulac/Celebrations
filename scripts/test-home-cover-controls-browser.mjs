@@ -14,7 +14,7 @@ const shared={homeId:id,pages:[{id,name:'Accueil',group:'page',visibility:'publi
 ]}]};
 const celebration={id:101,archangel:'Michaël',year:'2026',status:'active'};
 const drafts={'101':{pages:[]}};
-const snapshots={version:1,shared,drafts,plans:[],published:{shared,drafts,plans:[],celebrationVisibility:{'101':'published'}}};
+const snapshots={version:1,shared,drafts,plans:[],published:{shared,drafts,plans:[],navigation:{title:"La Ronde des Archanges universelle"},celebrationVisibility:{'101':'published'}}};
 const env={EDITOR_BUCKET:{async get(key){return key==='editor-trials/server-drafts-v1.json'?
  {etag:'test',text:async()=>JSON.stringify(snapshots)}:null;}},
  DB:{prepare(sql){return {bind(){return this;},async all(){return {results:sql.includes('FROM celebrations_celebrations')?[celebration]:[]};}};}}};
@@ -28,8 +28,8 @@ const snapshot={ok:true,revision:1,shared,record:drafts['101'],plans:[],publishe
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
  ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
- for(const width of [1280,390]){
-  const page=await browser.newPage({viewport:{width,height:844},isMobile:width<500,hasTouch:width<500});
+ for(const [width,height] of [[1440,900],[1366,768],[1024,600],[390,844]]){
+  const page=await browser.newPage({viewport:{width,height},isMobile:width<500,hasTouch:width<500});
   page.setDefaultTimeout(7500);
   const errors=[];const mutations=[];
   page.on('pageerror',err=>errors.push(err.message));
@@ -61,23 +61,35 @@ try{
    [covers.desktopImage,covers.mobileImage]);
   assert.equal(await page.locator('.canvas img[alt="Ancienne couverture"]').count(),0);
   assert.equal(await page.locator('.canvas img[alt="Illustration éditoriale"]').count(),1);
+  const desktopPreview=coverSettings.locator('.m049-home-viewport.is-desktop');
+  assert.equal(await desktopPreview.locator('img').evaluate(img=>getComputedStyle(img).objectFit),'contain');
+  const preview=await desktopPreview.boundingBox();
+  assert.ok(Math.abs(preview.width-(1280/824)*preview.height)<3,'The editor simulates the available desktop space');
   await page.goto(origin+'/');
   const cover=page.locator('.m033-splash-image');await cover.waitFor();
   const actual=width<500?covers.mobileImage:covers.desktopImage;
   await page.waitForFunction(path=>document.querySelector('.m033-splash-image')?.currentSrc.endsWith(path),actual);
+  await cover.evaluate(img=>img.decode());
   const geometry=await cover.evaluate(img=>{
-   const rect=img.getBoundingClientRect();
-   return {width:rect.width,height:rect.height,bottom:rect.bottom,fit:getComputedStyle(img).objectFit,viewport:innerHeight};
+   const rect=img.getBoundingClientRect(),style=getComputedStyle(img);
+   const header=document.querySelector('.site-menu-bar').getBoundingClientRect();
+   const scale=Math.min(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
+   return {width:rect.width,height:rect.height,top:rect.top,bottom:rect.bottom,fit:style.objectFit,
+    position:style.objectPosition,viewport:innerHeight,headerBottom:header.bottom,
+    imageWidth:img.naturalWidth*scale,imageHeight:img.naturalHeight*scale};
   });
   if(width>700){
    assert.equal(geometry.fit,'contain');
-   assert.ok(Math.abs(geometry.width-geometry.height)<2,'Desktop keeps the image’s square aspect ratio');
-   assert.ok(geometry.bottom>geometry.viewport+100,'The bottom lies below the first screen');
+   assert.equal(geometry.position,'50% 50%');
+   assert.ok(Math.abs(geometry.top-geometry.headerBottom)<2,'Cover begins after the actual header');
+   assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,'The full cover fits in the first screen');
+   assert.ok(Math.abs(geometry.imageWidth-geometry.imageHeight)<2,'The square artwork is not distorted');
+   assert.ok(geometry.width>geometry.imageWidth,'Letterboxing fits the square artwork in a wide viewport');
    await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
-   assert.ok(await page.evaluate(()=>window.scrollY>100),'The visitor can scroll down');
-   assert.ok(await cover.evaluate(img=>img.getBoundingClientRect().bottom<=innerHeight+1),'The bottom of the image is reachable');
+   assert.ok(await page.evaluate(()=>window.scrollY>0),'Content below the cover remains reachable');
   }else{
    assert.equal(geometry.fit,'cover');
+   assert.equal(geometry.position,'50% 0%');
    assert.ok(Math.abs(geometry.height-(geometry.viewport-62))<2,'Phone retains its existing full-screen crop');
   }
   assert.equal(await page.locator('#stage-main img[alt="Ancienne couverture"]').count(),0);
