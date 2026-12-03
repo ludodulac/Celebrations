@@ -2654,6 +2654,24 @@ function sectionFrame(box,section){
  }
  if(st.shadow)box.style.boxShadow='0 5px 19px #16243329';
 }
+// Keep native settings panels inside the visible viewport, without moving the page.
+function fitSettingsPanel(details,fields){
+ const summary=details.querySelector('summary');
+ function place(){
+  if(!details.open||!details.isConnected)return;
+  const v=window.visualViewport,w=v?.width||window.innerWidth,h=v?.height||window.innerHeight;
+  const ox=v?.offsetLeft||0,oy=v?.offsetTop||0,pad=12;
+  const a=summary.getBoundingClientRect();
+  Object.assign(fields.style,{position:'fixed',right:'auto',bottom:'auto',left:ox+pad+'px',top:oy+pad+'px',minWidth:'0',maxWidth:Math.max(1,w-2*pad)+'px',maxHeight:Math.max(1,h-2*pad)+'px',overflowY:'auto',boxSizing:'border-box',zIndex:'10000'});
+  const b=fields.getBoundingClientRect(),touch=window.matchMedia('(hover:none),(pointer:coarse)').matches;
+  const below=oy+h-pad-a.bottom-8,above=a.top-oy-pad-8;
+  const top=touch?oy+(h-b.height)/2:below>=b.height?a.bottom+8:above>=b.height?a.top-b.height-8:oy+(h-b.height)/2;
+  const left=touch?ox+(w-b.width)/2:a.right-b.width;
+  fields.style.left=Math.max(ox+pad,Math.min(left,ox+w-pad-b.width))+'px';
+  fields.style.top=Math.max(oy+pad,Math.min(top,oy+h-pad-b.height))+'px';
+ }
+ details.addEventListener('toggle',()=>{if(details.open)requestAnimationFrame(place)});
+}
 function sectionSettings(section){
  const details=n('details','section-settings'),summary=n('summary','','⚙');
  summary.title='Présentation du bloc';summary.setAttribute('aria-label','Présentation du bloc');details.append(summary);
@@ -2704,7 +2722,7 @@ line('Ombre',shadow);
   n('span','',hidden?'Afficher ce bloc entier':'Masquer ce bloc entier'));
  fields.append(visibility);
  if(adminMembersEnabled){const access=n('button','','Visibilité par catégorie');access.type='button';access.onclick=()=>void editBlockAudience(section);fields.append(access)}
- details.append(fields);return details;
+ details.append(fields);fitSettingsPanel(details,fields);return details;
 }
 // The default is top for free columns; historical image/resource cards remain
 // centered unless the owner chooses an explicit alignment. These values are
@@ -2741,7 +2759,7 @@ function columnPresentationSettings(section,index){
    section.columnButtonLayouts=[columnButtonLayout(section,0),columnButtonLayout(section,1)];
    section.columnButtonLayouts[index]=value;
   });
- details.append(fields);return details;
+ details.append(fields);fitSettingsPanel(details,fields);return details;
 }
 function sectionColumn(section,p,index,single=false){
  const items=section.columns[index],cell=n('div','section-column');
@@ -2800,7 +2818,7 @@ const wrap=n('div','content-section');wrap.dataset.sectionId=section.id;
     input.value=String(Math.max(0,Math.min(500,Number(section.columnTopMargins?.[index])||0)));
     input.setAttribute('aria-label','Marge haute colonne '+side.toLowerCase());
     input.onchange=()=>{const margins=Array.isArray(section.columnTopMargins)?section.columnTopMargins.slice(0,2):[0,0];margins[index]=Math.max(0,Math.min(500,Math.round(Number(input.value)||0)));section.columnTopMargins=margins;mark();render()};
-    label.append(input);fields.append(label);details.append(fields);tools.append(details);
+    label.append(input);fields.append(label);details.append(fields);fitSettingsPanel(details,fields);tools.append(details);
    }
   }
   tools.append(b('✕',async ()=>{if((await siteConfirm('Supprimer cette zone et son contenu ?'))){p.blocks=p.blocks.filter(x=>x!==section);mark();render()}},'sm'));
