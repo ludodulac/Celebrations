@@ -1,29 +1,20 @@
-# Référence de production consolidée
-
-La source complète du Worker officiel est sur `reference/production-reconciled-20261126`. Lire [CELEBRATIONS-PRODUCTION-REFERENCE.md](CELEBRATIONS-PRODUCTION-REFERENCE.md) avant toute intervention. Les anciens workflows et les notes ci-dessous sont historiques.
-
 # Célébrations des Archanges
 
 Site public et administration pour préparer et diffuser les célébrations, les pages et les médias.
 
-> **État du 10 novembre 2026 : nettoyage M1–M6 PUBLICÉ et vérifié.** Le site officiel est servi par **Cloudflare Worker**, version immuable `081f5367-1f37-421e-bc55-27999cf2562c`, déploiement `51a8bff3-d3cf-4cc1-99e8-af00c9b31443` (GitHub Actions #42813315981 SUCCESS, ordinateur/téléphone, deux domaines, 113 médias, 9 PDF sur chaque domaine). **Source exacte du Worker livré :** `production/celebrations-live` au commit `4dda3de63066ea51e4c99f0ef21255dfb4d0fcb9`. Pour les futures modifications, utiliser `develop/celebrations-maintenance` (et **pas** `main`, ancien GitHub Pages). La préparation du transfert vers le Cloudflare du collègue est documentée mais **le transfert n'a PAS été effectué**. Voir [registre des branches](docs/operations/BRANCHES-ET-LIVRAISONS.md) et [rapport final mission 6](docs/finalisation/CELEBRATIONS-NETTOYAGE-06-2026-11-10.md).
+## Référence opérationnelle vérifiée le 4 décembre 2026
 
-## Quelle branche utiliser ?
+- **Code réellement en ligne :** [commit `089e1131`](https://github.com/ludodulac/Celebrations/commit/089e1131bf697d7dbe95c0ae47ab4a0bc2697f3d), déployé à 100 % sur le Worker `celebrations-exit-production`, version `53287826-71a6-4e5a-bc9e-792dabeddb55`. [Livraison vérifiée](https://github.com/ludodulac/Celebrations/actions/runs/47199441416) · [Validation hors ligne](https://github.com/ludodulac/Celebrations/actions/runs/47199441188).
+- **Branche de maintenance actuelle :** `fix/celebration-enrollment-only`. Sa tête peut inclure des changements non publiés. Avant toute intervention, vérifier le Worker actif et identifier le commit de sa dernière livraison réussie.
+- **Références historiques :** `main` est toujours la branche GitHub par défaut, mais ce n’est pas le code du site officiel. `production/celebrations-live` et `develop/celebrations-maintenance` décrivent d’anciennes livraisons. `reference/production-reconciled-20261126` reste la photographie de la réconciliation du 26 novembre, documentée dans [la référence historique](CELEBRATIONS-PRODUCTION-REFERENCE.md).
 
-| Besoin | Branche | Statut |
-| --- | --- | --- |
-| Retrouver exactement le code de la version officiellement livrée | `production/celebrations-live` | **Publié sur Cloudflare**, source figée au commit de livraison M6 |
-| Faire les prochaines modifications et préparer le transfert Cloudflare | `develop/celebrations-maintenance` | **Source de développement suivante** (nettoyages M1–M6 publiés, nouveaux changements NON déployés sans validation) |
-| Conserver l'ancien site GitHub Pages/Supabase | `archive/celebrations-old-main-20261110` | Sauvegarde immuable de l'ancien `main` |
-| Ancienne branche GitHub par défaut | `main` | Historique, **ne pas utiliser comme base du Worker Cloudflare** |
+Aucune mise en production sans autorisation explicite. Tester les écritures sur des données fictives, hors production. Ne pas supprimer, renommer ni retargeter une branche sur la seule foi de son nom : vérifier les demandes de fusion ouvertes, les références de déploiement et conserver un repère de restauration avant tout nettoyage.
 
-La procédure de maintenance est documentée dans [**docs/operations/BRANCHES-ET-LIVRAISONS.md**](docs/operations/BRANCHES-ET-LIVRAISONS.md).
-
-**Transfert futur vers un autre compte Cloudflare :** [guide de transfert et contrôles préalables](docs/operations/TRANSFERT-CLOUDFLARE.md). Le guide décrit les deux buckets R2 (dont celui portant le nom « staging » mais utilisé par la production), D1, les secrets, la sauvegarde et le domaine. **Le transfert n'a pas été effectué.** **Ne jamais publier automatiquement à partir de la branche `develop`** : la sortie en production exige tests, sauvegarde, contrôle de la version Worker active et possibilité de retour arrière.
+**Historique :** [registre des branches](docs/operations/BRANCHES-ET-LIVRAISONS.md) · [rapport de la mission 6](docs/finalisation/CELEBRATIONS-NETTOYAGE-06-2026-11-10.md) · [guide de transfert Cloudflare](docs/operations/TRANSFERT-CLOUDFLARE.md). Ces documents ne fixent pas la branche de départ actuelle.
 
 ## Commencer ici
 
-- [Guide technique et d'exploitation actuel — mission 17](docs/architecture/CELEBRATIONS-M17-GUIDE-TECHNIQUE-2026-11-09.md) : modules, routes, données, configuration, tests, sauvegardes et publication.
+- [Guide technique et d'exploitation historique — mission 17](docs/architecture/CELEBRATIONS-M17-GUIDE-TECHNIQUE-2026-11-09.md) : modules, routes, données, configuration, tests, sauvegardes et publication.
 - [Architecture cible et invariants — mission 4](docs/architecture/MISSION-04-ARCHITECTURE-CIBLE-2026-11-07.md).
 - [Sécurité des accès — mission 14](docs/audit/MISSION-14-SECURITE-2026-11-08.md).
 - [Compatibilité avec l'ancien logiciel — mission 15](docs/audit/MISSION-15-NETTOYAGE-LEGACY-2026-11-08.md).
