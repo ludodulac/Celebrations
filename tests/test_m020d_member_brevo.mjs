@@ -64,7 +64,40 @@ function setup(){
 }
 function proof(password,salt){return pbkdf2Sync(password,salt,180000,32,'sha256').toString('hex')}
 function fakeBrevo(){const original=globalThis.fetch;globalThis.fetch=async()=>{throw Error('Unexpected external request')};return {restore:()=>{globalThis.fetch=original}};}
-const recovery={question_1:'first_school',question_2:'childhood_book',answer_1_salt:'a'.repeat(64),answer_2_salt:'b'.repeat(64),answer_1_proof:proof('school','a'.repeat(64)),answer_2_proof:proof('book','b'.repeat(64))};
+const recoverySalt='a'.repeat(64),legacySalt='f'.repeat(64);
+const recovery={question_1:'first_school',answer_1_salt:recoverySalt,answer_1_proof:proof('school',recoverySalt)};
+for(const legacy of [false,true])test('Password recovery requires the saved number of answers: '+(legacy?'two (historical)':'one'),async()=>{
+ const f=setup();
+ try{
+  const invite=await inviteMember(f.env.DB,f.env,P,'operator@example.invalid');
+  const activate={action:'finish_activation',token:invite.activationToken,email:MAIL,password_salt:recoverySalt,password_proof:proof(oldPassword,recoverySalt)};
+  assert.equal((await f.request(activate)).status,400,'a missing recovery answer cannot consume the invitation');
+  assert.equal((await f.request({...activate,...recovery})).status,200);
+  const old=()=>f.sqlite.prepare('SELECT password_hash FROM celebrations_participants WHERE email=?').get(MAIL).password_hash;
+  const before=old();
+  const second=()=>f.sqlite.prepare('SELECT question_2,answer_2_salt,answer_2_hash FROM celebrations_participants WHERE email=?').get(MAIL);
+  assert.deepEqual({...second()},{question_2:null,answer_2_salt:null,answer_2_hash:null});
+  const secondProof=proof('book',legacySalt);
+  if(legacy)f.sqlite.prepare('UPDATE celebrations_participants SET question_2=?,answer_2_salt=?,answer_2_hash=? WHERE email=?')
+   .run('childhood_book',legacySalt,hash(secondProof),MAIL);
+  const auth=body=>f.request({...body,email:MAIL},{target:'/api/auth'});
+  const data=await (await auth({action:'recovery_questions'})).json();
+  assert.deepEqual(data,{ok:true,question_1:'first_school',answer_1_salt:recoverySalt,
+   ...(legacy?{question_2:'childhood_book',answer_2_salt:legacySalt}:{})});
+  const passwordSalt='c'.repeat(64),newProof=proof('New_dummy_password_123!',passwordSalt);
+  const reset={action:'recover_password_derived',answer_1_proof:recovery.answer_1_proof,password_salt:passwordSalt,password_proof:newProof};
+  if(legacy){
+   assert.equal((await auth(reset)).status,401,'the old account still requires both answers');
+   assert.equal((await auth({...reset,answer_2_proof:'d'.repeat(64)})).status,401);
+   assert.equal(old(),before);
+  }else{
+   assert.equal((await auth({...reset,answer_1_proof:'d'.repeat(64)})).status,401);
+   assert.equal(old(),before);
+  }
+  assert.equal((await auth({...reset,...(legacy?{answer_2_proof:secondProof}:{})})).status,200);
+  assert.equal(old(),hash(newProof));
+ }finally{f.sqlite.close()}
+});
 test('M020-D — activation, session cookie, two celebrations, reset and immediate revocation',async()=>{
  const f=setup(),mock=fakeBrevo();
  try{

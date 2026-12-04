@@ -63,6 +63,14 @@ async function blockedInvitedRegistration(db,e){
 
 const questions=new Set(["first_school","memorable_teacher","childhood_book","childhood_game","memorable_trip_city","dream_destination","fictional_character","favorite_childhood_dish"]);
 const answer=v=>String(v||"").trim().toLocaleLowerCase("fr-FR").normalize("NFKC");
+// Use the saved account format, never the number of proofs sent by the browser.
+const recoveryFields='SELECT question_1,question_2,password_salt,password_hash,answer_1_salt,answer_1_hash,answer_2_salt,answer_2_hash,recovery_locked_until FROM celebrations_participants WHERE email=?';
+function recoveryAnswerCount(row){
+ if(!row?.password_hash||!row.question_1||!row.answer_1_salt||!row.answer_1_hash)return 0;
+ const second=[row.question_2,row.answer_2_salt,row.answer_2_hash];
+ if(second.every(Boolean))return 2;
+ return second.every(value=>value==null)?1:0;
+}
 async function blocked(db,key){
  const row=await db.prepare("SELECT locked_until FROM celebrations_login_attempts WHERE identity_hash=?").bind(await sha256(key)).first();
  return !!row?.locked_until&&Date.parse(row.locked_until)>Date.now();
@@ -148,18 +156,17 @@ export async function handleAuth(request,env){
   if(action==="recover_password_derived"){
    const e=email(b.email);
    if(await blockedInvitedRegistration(env.DB,e))return result({ok:false,error:"Compte indisponible"},403);
-   if(!validEmail(e)||!proof(b.answer_1_proof)||!proof(b.answer_2_proof)||
-      !proof(b.password_proof)||!salt(b.password_salt))
+   if(!validEmail(e)||!proof(b.answer_1_proof)||!proof(b.password_proof)||!salt(b.password_salt))
     return result({ok:false,error:"Demande invalide"},400);
    if(await blocked(env.DB,"recovery:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
-   const row=await env.DB.prepare(
-    "SELECT password_salt,answer_1_hash,answer_2_hash,recovery_locked_until FROM celebrations_participants WHERE email=?"
-   ).bind(e).first();
-   if(!row?.password_salt?.startsWith("client180:"))return result({ok:false,error:"Compte indisponible"},404);
+   const row=await env.DB.prepare(recoveryFields).bind(e).first();
+   const count=recoveryAnswerCount(row);
+   if(!count||!row.password_salt?.startsWith("client180:"))return result({ok:false,error:"Compte indisponible"},404);
    if(row.recovery_locked_until&&Date.parse(row.recovery_locked_until)>Date.now())
     return result({ok:false,error:"Réessayez plus tard"},429);
-   if(!equal(await sha256(b.answer_1_proof),row.answer_1_hash)||
-      !equal(await sha256(b.answer_2_proof),row.answer_2_hash)){
+   const firstMatches=equal(await sha256(b.answer_1_proof),row.answer_1_hash);
+   const secondMatches=count===1||(proof(b.answer_2_proof)&&equal(await sha256(b.answer_2_proof),row.answer_2_hash));
+   if(!firstMatches||!secondMatches){
     await failure(env.DB,"recovery:"+e);return result({ok:false,error:"Réponses incorrectes"},401);
    }
    await env.DB.batch([
@@ -231,10 +238,12 @@ export async function handleAuth(request,env){
    const e=email(b.email);
    if(await blockedInvitedRegistration(env.DB,e))return result({ok:false,error:"Compte indisponible"},403);
    if(!validEmail(e)||await blocked(env.DB,"recovery:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
-   const row=await env.DB.prepare("SELECT question_1,question_2,password_salt,password_hash,answer_1_salt,answer_2_salt,recovery_locked_until FROM celebrations_participants WHERE email=?").bind(e).first();
-   if(!row?.password_hash||!row.question_1||!row.question_2)return result({ok:false,error:"Compte indisponible"},404);
+   const row=await env.DB.prepare(recoveryFields).bind(e).first();
+   const count=recoveryAnswerCount(row);
+   if(!count)return result({ok:false,error:"Compte indisponible"},404);
    if(row.recovery_locked_until&&Date.parse(row.recovery_locked_until)>Date.now())return result({ok:false,error:"Réessayez plus tard"},429);
-   return result({ok:true,question_1:row.question_1,question_2:row.question_2,answer_1_salt:row.answer_1_salt,answer_2_salt:row.answer_2_salt});
+   return result({ok:true,question_1:row.question_1,answer_1_salt:row.answer_1_salt,
+    ...(count===2?{question_2:row.question_2,answer_2_salt:row.answer_2_salt}:{})});
   }
   if(action==="recover_password"){
    // Production and the existing public form use new_password, not password.

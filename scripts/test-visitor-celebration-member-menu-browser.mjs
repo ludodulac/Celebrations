@@ -41,10 +41,10 @@ const snapshot={ok:true,revision:1,record:{pages:[home,wed,draft,oldHidden]},sha
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
  ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
- for(const [width,access] of [[1280,'anonymous'],[1280,'other'],[1280,'enrolled'],[390,'enrolled']]){
+ for(const [width,access] of [[1280,'anonymous'],[1280,'other'],[1280,'enrolled'],[390,'enrolled'],[1280,'activation'],[390,'activation']]){
   const page=await browser.newPage({viewport:{width,height:820},isMobile:width<500,hasTouch:width<500});
   page.setDefaultTimeout(7500);
-  const errors=[],requested=[];let login=access!=='anonymous';
+  const errors=[],requested=[],recoveries=[];let login=['other','enrolled'].includes(access);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url());
@@ -55,6 +55,7 @@ try{
    if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:true}});
    if(u.pathname==='/api/member-account'){
     const action=request.postDataJSON()?.action;
+    if(action==='finish_activation'){recoveries.push(request.postDataJSON());return route.fulfill({json:{ok:true}});}
     if(action==='logout'){login=false;return route.fulfill({json:{ok:true}});}
     if(action==='adopt_session'){login=true;return route.fulfill({json:{ok:true}});}
     if(login)return route.fulfill({json:{ok:true,expires_at:new Date(Date.now()+3600000).toISOString()}});
@@ -62,6 +63,8 @@ try{
    }
    if(u.pathname==='/api/auth'){
     const action=request.postDataJSON()?.action;
+    if(action==='recovery_questions')return route.fulfill({json:{ok:true,question_1:'first_school',answer_1_salt:'a'.repeat(64)}});
+    if(action==='recover_password_derived'){recoveries.push(request.postDataJSON());return route.fulfill({json:{ok:true}});}
     if(action==='participant_begin')return route.fulfill({json:{ok:true,salt:'4'.repeat(64)}});
     if(action==='participant_login_derived')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
    }
@@ -82,6 +85,43 @@ try{
    if(!await menu.isVisible()){await menuToggle.focus();await menuToggle.press('Enter');}
    await menu.waitFor();
   };
+  if(access==='activation'){
+   const activationURL=host+'/?page=member-area#activate='+'a'.repeat(64)+'&email=member%40example.invalid';
+   await page.route(url=>url.origin===host&&url.pathname==='/'&&url.searchParams.get('page')==='member-area',route=>route.fulfill({contentType:'text/html',body:html}));
+   await page.goto(activationURL);
+   const form=page.locator('form.member-login');
+   const select=form.getByRole('combobox',{name:'Question de récupération'});
+   await select.waitFor();
+   assert.equal(await form.locator('select').count(),1);
+   assert.equal(await form.locator('option[value]:not([value=""])').count(),8);
+   await select.selectOption('first_school');
+   await form.getByLabel('Réponse',{exact:true}).fill('Réponse témoin');
+   const setPassword=async()=>{
+    await form.getByPlaceholder('Nouveau mot de passe',{exact:true}).fill('TestPassword1782!');
+    await form.getByPlaceholder('Confirmer le mot de passe',{exact:true}).fill('TestPassword1782!');
+    await form.getByRole('button',{name:'Enregistrer mon mot de passe',exact:true}).click();
+    await form.getByRole('button',{name:'Se connecter',exact:true}).waitFor();
+   };
+   await setPassword();
+   assert.equal(recoveries[0].action,'finish_activation');
+   assert.equal(recoveries[0].question_1,'first_school');
+   assert.match(recoveries[0].answer_1_proof,/^[a-f0-9]{64}$/);
+   assert.equal('question_2' in recoveries[0],false);
+   assert.equal('answer_2_proof' in recoveries[0],false);
+   await form.getByRole('button',{name:'Mot de passe oublié ?',exact:true}).click();
+   await form.getByPlaceholder('Adresse e-mail',{exact:true}).fill('member@example.invalid');
+   await form.getByRole('button',{name:'Continuer',exact:true}).click();
+   await form.getByLabel('Première école',{exact:true}).fill('Réponse témoin');
+   assert.equal(await form.locator('input[aria-label]').count(),1);
+   await setPassword();
+   assert.equal(recoveries[1].action,'recover_password_derived');
+   assert.match(recoveries[1].answer_1_proof,/^[a-f0-9]{64}$/);
+   assert.equal('answer_2_proof' in recoveries[1],false);
+   assert.deepEqual(errors,[]);
+   console.log(`MEMBER_SINGLE_RECOVERY_QUESTION_PASS ${width}`);
+   await page.close();
+   continue;
+  }
   if(access!=='anonymous'){
    await page.goto(protectedUrl);
    if(access==='enrolled'){
