@@ -1,0 +1,65 @@
+name: Célébrations — réordonner les pages
+on:
+  push:
+    branches: [feat/celebration-page-order]
+permissions:
+  contents: read
+concurrency:
+  group: celebrations-verified-production-gabriel-status
+  cancel-in-progress: false
+jobs:
+  publish-code-only:
+    if: github.run_attempt == 1 && contains(github.event.head_commit.message, '[CELEBRATION_PAGE_ORDER_PROD_20261212]')
+    runs-on: ubuntu-24.04
+    environment: celebrations-staging
+    timeout-minutes: 18
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CELEBRATIONS_STAGING_CF_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CELEBRATIONS_STAGING_CF_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify the production baseline and the approved code diff
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 5b2f94fc688f0cff3b4d587d8582038361e7c731 HEAD
+          git diff --exit-code 5b2f94fc688f0cff3b4d587d8582038361e7c731 HEAD -- migration tests package.json package-lock.json
+          node scripts/celebration-page-order-release.mjs preflight
+      - name: Test publication and member access, then build
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node --test tests/test-celebration-page-order.mjs tests/test-editor-publication-media.mjs tests/test_m012c_private_editor_publication.mjs tests/test_m031_published_visibility.mjs
+          npm run build:reference
+          python scripts/build_production_assets.py
+          python scripts/audit_production_supabase_paths.py
+          npm install --no-save --no-package-lock wrangler@4.168.0
+      - name: Upload inactive Workers version
+        id: upload
+        working-directory: migration/cloudflare
+        run: |
+          set -euo pipefail
+          sed 's/^workers_dev = true$/workers_dev = false/; /^workers_dev = false$/a preview_urls = false' wrangler.m018.official.toml > wrangler.celebration-page-order.toml
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/celebration-page-order-upload.jsonl"
+          npx wrangler versions upload --config wrangler.celebration-page-order.toml --keep-vars --message "Célébrations : réordonner les pages sans changer les accès"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const rows=fs.readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,'utf8').trim().split(/\r?\n/).map(JSON.parse);
+          const uploads=rows.filter(x=>x.type==='version-upload'&&x.worker_name==='celebrations-exit-production');
+          assert.equal(uploads.length,1);
+          assert.match(uploads[0].version_id,/^[0-9a-f-]{36}$/);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'version='+uploads[0].version_id+'\n');
+          JS
+      - name: Activate the code and verify unchanged public pages and member protection
+        env:
+          NEW_VERSION: ${{ steps.upload.outputs.version }}
+          OWNER_APPROVED: 'yes'
+        run: node scripts/celebration-page-order-release.mjs publish
+      - name: Restore the previous version if a production check fails
+        if: ${{ always() && failure() }}
+        run: node scripts/celebration-page-order-release.mjs rollback
