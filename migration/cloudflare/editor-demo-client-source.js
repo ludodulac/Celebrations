@@ -1651,7 +1651,14 @@ document.addEventListener('keydown',event=>{
 });
 function syncSecondarySave(){
  const secondary=document.querySelector('.stage-editor .m022-save'),primary=el('save-btn');
- if(secondary&&primary){secondary.disabled=primary.disabled;secondary.textContent=primary.textContent;}
+ if(!primary)return;
+ // These flags belong to this editor instance, not to the shared revision.
+ const pending=dirty||Boolean(IS_STAGE&&!privateEdit&&(db._serverPending||serverSaving));
+ primary.toggleAttribute('data-save-pending',pending);
+ if(secondary){
+  secondary.toggleAttribute('data-save-pending',pending);
+  secondary.disabled=primary.disabled;secondary.textContent=primary.textContent;
+ }
 }
 function saveCurrentContent(){if(privateEdit){void savePrivatePage();return}if(IS_STAGE){save();void serverSave()}else save(true)}
 function mark(){
