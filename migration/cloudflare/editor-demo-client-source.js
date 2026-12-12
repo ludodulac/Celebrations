@@ -3177,7 +3177,7 @@ function m035EntrySettings(homePage){
   frame.append(thumb,labelPreview);
   group.append(frame,n('small','hint',desktop?
    'L’image remplit toute la largeur sous le titre. Le bas peut être recadré selon la taille de la fenêtre.':
-   'Image entière. Des marges peuvent apparaître selon la forme de l’écran.'),position,reset);
+   'Pleine largeur, sans marge. Le bas peut être recadré : placez les logos et textes importants un peu plus haut.'),position,reset);
   const actions=n('div','file-actions');
   const choose=b(desktop?'Choisir l’image ordinateur':'Choisir l’image téléphone',()=>{
    const imageTarget={

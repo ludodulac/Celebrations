@@ -8,13 +8,12 @@ import {CSS_05_GUIDE_PUBLICATION} from './05-guide-publication.mjs';
 import {CSS_06_LIBRARY_DIALOGS} from './06-library-dialogs.mjs';
 import {CSS_07_DRAG_RESOURCES} from './07-drag-resources.mjs';
 import {CSS_08_COLUMN_OVERRIDES} from './08-column-overrides.mjs';
-// Cover previews simulate the desktop crop and complete phone image below their headers.
+// Cover previews simulate the full-width cover crop for each device below their headers.
 const HOME_VIEWPORT_PREVIEW_CSS = `
 .m049-home-viewport{position:relative;display:block;overflow:hidden;width:100%;max-width:100%;background:#f2f3f4;border:1px solid #ccd4d0;border-radius:8px;box-sizing:border-box}
 .m049-home-viewport.is-desktop{aspect-ratio:1440 / 600}
 .m049-home-viewport.is-mobile{aspect-ratio:390 / 782;max-width:390px;margin-inline:auto}
 .m049-home-viewport .m048-image-preview{display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;aspect-ratio:auto!important;object-fit:cover!important;object-position:center top!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important}
-.m049-home-viewport.is-mobile .m048-image-preview{object-fit:contain!important;object-position:center!important}
 .m049-home-viewport{container-type:inline-size}
 .m049-home-viewport .m050-device-button{
  position:absolute;box-sizing:border-box;left:50%;bottom:6%;transform:translateX(-50%);

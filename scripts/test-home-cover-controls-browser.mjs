@@ -74,6 +74,7 @@ try{
   assert.ok(Math.abs(preview.width-(1440/600)*preview.height)<3,'The editor simulates the available desktop space');
   assert.ok(await page.locator('.stage-editor.is-neutral').count(), 'General home is not in the archangel frame');
   assert.match(await page.locator('.m050-home-content-note').innerText(),/en dehors de l’image/);
+  assert.equal(await coverSettings.locator('.m049-home-viewport.is-mobile img').evaluate(img=>getComputedStyle(img).objectFit),'cover');
   const positions=coverSettings.locator('input[type="range"]');
   assert.deepEqual(await positions.evaluateAll(nodes=>nodes.map(x=>Number(x.value))),[29,70]);
   await positions.nth(1).fill('38');
@@ -106,12 +107,16 @@ try{
    await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
    assert.ok(await page.evaluate(()=>window.scrollY>0),'Content below the cover remains reachable');
   }else{
-   assert.equal(geometry.fit,'contain');
-   assert.equal(geometry.position,'50% 50%');
+   assert.equal(geometry.fit,'cover');
+   assert.equal(geometry.position,'50% 0%');
    assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,
     'Cover fits available phone viewport: bottom '+geometry.bottom+' vs viewport '+geometry.viewport);
-   assert.ok(geometry.imageHeight<=geometry.height+.1&&geometry.imageWidth<=geometry.width+.1,
-    'No pixels are cropped on a phone');
+   assert.ok(Math.abs(geometry.left)<2&&Math.abs(geometry.width-geometry.viewportWidth)<2,
+    'The phone cover reaches both viewport edges');
+   assert.ok(geometry.imageHeight>=geometry.height-.1&&geometry.imageWidth>=geometry.width-.1,
+    'No blank margins even with the browser bars visible');
+   if(toolbarDelta===106)assert.ok(geometry.imageHeight>geometry.height,
+    'The portrait artwork is cropped at the bottom, rather than adding margins');
   }
   const ratio=await page.locator('.m035-welcome-button').evaluate(label=>{
    const rect=label.getBoundingClientRect(),frame=label.parentElement.getBoundingClientRect();

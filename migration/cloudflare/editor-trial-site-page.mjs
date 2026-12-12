@@ -256,7 +256,7 @@ body.is-splash-home .m033-splash-image{
 }
 
 /* Homepage only. The cover fills the width and stops at the viewport bottom.
-   Phones retain the full artwork within the space below their header. */
+   Phones fill the visible space edge-to-edge without letterboxing. */
 body.is-splash-home .footer{display:none!important}
 body.is-splash-home .site-paper,
 body.is-splash-home.is-neutral-preview .site-paper{
@@ -299,7 +299,6 @@ body.is-splash-home .site-menu-bar.has-nav-title{min-height:76px!important}
  }
  body.is-splash-home .site-menu-bar.has-nav-title{min-height:62px!important}
  body.is-splash-home #stage-main{height:100%}
- body.is-splash-home .m033-splash-image{object-fit:contain!important;object-position:center!important}
  body.is-splash-home .m035-welcome-button[data-mobile-position]{
   bottom:auto;top:clamp(var(--welcome-half),var(--welcome-mobile-y),calc(100% - var(--welcome-half)));
   transform:translate(-50%, -50%)

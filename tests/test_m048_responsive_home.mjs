@@ -54,7 +54,8 @@ test('native picture chooses phone 9:16 or desktop landscape without duplicate i
  assert.match(TRIAL_SITE_CLIENT,/image\.src=splashSource/);
  assert.match(TRIAL_SITE_CLIENT,/welcomeButton\.desktopImage/);
  assert.match(M033_SPLASH_HOME_CSS,/\.footer\{display:none!important\}/);
- assert.match(M033_SPLASH_HOME_CSS,/@media\(max-width:700px\)\{[\s\S]*object-fit:contain!important/);
+ assert.match(M033_SPLASH_HOME_CSS,/object-fit:cover!important;object-position:center top!important/);
+ assert.doesNotMatch(M033_SPLASH_HOME_CSS,/\.m033-splash-image\{object-fit:contain!important/);
  assert.match(M033_SPLASH_HOME_CSS,/site-nav-title/);
 });
 test('administration offers both image proportions and existing media picker',()=>{
@@ -74,7 +75,7 @@ test('admin preview uses published viewport geometry and updates on image select
  assert.match(source,/m049-home-viewport/);
  assert.match(source,/remplit toute la largeur/);
  assert.doesNotMatch(source,/1440 × 600/);
- assert.match(source,/Image entière\. Des marges peuvent apparaître/);
+ assert.match(source,/Pleine largeur, sans marge\. Le bas peut être recadré/);
  assert.match(source,/imageUpdates\.forEach\(update=>update\(\)\);modify\(\)/);
  const style=readFileSync(new URL('../migration/cloudflare/app/styles/admin/style.mjs',import.meta.url),'utf8');
  assert.match(style,/is-desktop\{aspect-ratio:1440 \/ 600\}/);
