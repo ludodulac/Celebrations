@@ -3,7 +3,7 @@ import {writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 
-const previous='f59f772a-b2b9-44c9-9d51-3e0df4ba1e84',deployment='997044b6-e418-4df9-add1-ebbdd5748119';
+const previous='f59f772a-b2b9-44c9-9d51-3e0df4ba1e84',deployment='5fc51618-69f9-45f1-b001-80773885fe2f';
 const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
 assert.match(account??'',/^[a-f0-9]{32}$/);
 assert.ok(token?.length>=16);
@@ -35,11 +35,22 @@ async function get(path){
 }
 async function smoke(checkNew=false){
  const page=await get('/');assert.equal(page.status,200);
+ await page.body?.cancel();
  if(checkNew){
-  const html=await page.text();
-  assert.ok(html.includes('object-fit:contain!important;object-position:center!important'),'Mobile contain missing');
-  assert.ok(html.includes('data-mobile-position')&&html.includes('data-desktop-position'),'Separate placements missing');
- }else await page.body?.cancel();
+  // The deploy API can see the new version before both public edges do.
+  for(const domain of domains){
+   let valid=false;
+   for(let i=0;i<12&&!valid;i++){
+    const url='https://'+domain+'/?home-release='+process.env.GITHUB_SHA+'&check='+i;
+    const res=await fetch(url,{headers:{'cache-control':'no-cache'},signal:AbortSignal.timeout(13000)});
+    const html=res.status===200?await res.text():'';
+    valid=/object-fit:\s*contain\s*!important\s*;\s*object-position:\s*(center|50% 50%)\s*!important/.test(html)&&
+     html.includes('data-mobile-position')&&html.includes('data-desktop-position');
+    if(!valid){console.log('Public edge pending',domain,i,res.status,html.includes('m033-splash-image'),html.includes('desktopPositionY'));await delay(4000)}
+   }
+   assert.ok(valid,'Responsive home not yet served at '+domain);
+  }
+ }
  const admin=await get('/admin.html');assert.equal(admin.status,200);assert.match(await admin.text(),/Code d’accès/);
  const protectedDraft=await get('/api/editor-open-draft?celebration=101');
  assert.equal(protectedDraft.status,401);await protectedDraft.body?.cancel();
