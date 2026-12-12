@@ -31,17 +31,24 @@ try{
  for(const [width,members,retry] of [[1280,true,false],[390,true,false],[1280,false,true]]){
   const tab=await browser.newPage({viewport:{width,height:840},isMobile:width<500,hasTouch:width<500});
   const errors=[];tab.on('pageerror',e=>errors.push(e.message));tab.setDefaultTimeout(8000);
-  let mutations=0,reads=0;
+  let mutations=0,reads=0,orderWrites=0,ordered=structuredClone(canonical);
   await tab.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url());
    if(u.origin!==origin)return route.abort();
    if(u.pathname==='/__editor/demo-preparation')return route.fulfill({contentType:'text/html',body:markup});
    if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:1,memberAccessUiEnabled:members}});
    if(u.pathname==='/api/admin/editor-session')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
+   if(request.method()==='POST'&&u.pathname==='/api/admin/private-editor'){
+    const command=request.postDataJSON();
+    assert.deepEqual(command,{action:'move-celebration-page',celebration:'102',expectedRevision:1,
+     id:'mercredi-102',neighborId:'preparation-102',direction:-1});
+    orderWrites++;ordered.revision++;ordered.record.pages=[home,wed,prep];
+    return route.fulfill({json:ordered});
+   }
    if(request.method()!=='GET'){mutations++;return route.fulfill({status:405,json:{ok:false}});}
    if(u.pathname==='/api/admin/private-editor'){
     if(retry&&++reads===1)return route.fulfill({status:503,json:{ok:false,error:'Chargement indisponible'}});
-    return route.fulfill({json:canonical});
+    return route.fulfill({json:ordered});
    }
    if(u.pathname==='/api/admin/member-directory')return route.fulfill({json:{ok:true,data:{members:[]}}});
    if(u.pathname==='/api/editor-open-draft')return route.fulfill({json:draft});
@@ -92,6 +99,15 @@ try{
   await list.locator('[data-page-id="accueil-celebration-102"]').click();
   await tab.getByText('CONTENU PUBLIC DE TEST',{exact:true}).waitFor();
   assert.equal(await list.locator('[data-page-id]').count(),3);
+  const wedRow=list.locator('.general-page-row').filter({has:tab.locator('[data-page-id="mercredi-102"]')});
+  if(width>1000)await wedRow.locator('summary').hover();
+  else await wedRow.locator('summary').tap();
+  assert.equal(await wedRow.getByRole('button',{name:'Descendre',exact:true}).isEnabled(),false);
+  await wedRow.getByRole('button',{name:'Monter',exact:true}).click();
+  await tab.getByText('✓ Ordre des pages enregistré.',{exact:true}).first().waitFor();
+  assert.deepEqual(await list.locator('[data-page-id]').evaluateAll(nodes=>nodes.map(x=>x.dataset.pageId)),
+   ['accueil-celebration-102','mercredi-102','preparation-102']);
+  assert.equal(orderWrites,1);
   assert.equal(mutations,0,'Navigation cannot publish, edit or change rights');
   assert.deepEqual(errors,[]);
   console.log('CELEBRATION_RAIL_BROWSER_PASS '+width);

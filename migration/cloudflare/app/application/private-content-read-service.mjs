@@ -213,7 +213,8 @@ export async function handleCanonicalPrivateListAll(request,env,{languageId='fr'
   ).bind(principal.id).all();
   if(!Array.isArray(rows.results)||rows.results.length>100)
    return noService(request.method);
-  const pages=[];
+  const pages=[],menuPageOrder={};
+  const loaders=createCanonicalPrivateLoaders(env);
   for(const celebration of rows.results){
    // This calls the SAME authorization before searching the localized name.
    const allowed=await listAuthorizedPrivatePages(request,env,{
@@ -221,12 +222,15 @@ export async function handleCanonicalPrivateListAll(request,env,{languageId='fr'
    });
    const label=[celebration.archangel,celebration.year].filter(x=>typeof x==='string').join(' ').slice(0,160);
    for(const item of allowed)pages.push({...item,celebrationLabel:label});
+   const order=await loaders.authorizedCelebrationMenuOrder(String(celebration.id),
+    allowed.filter(p=>!p.spaceId).map(p=>p.id));
+   if(order)menuPageOrder[String(celebration.id)]=order;
    if(pages.length>1000)return noService(request.method);
   }
   const published=await createCanonicalPrivateLoaders(env).publishedLanguageData();
   const registry=createLanguageRegistry(published?.languageRegistry);
   const available=new Set(pages.flatMap(p=>p.availableLanguageIds||[]));
   const languages=registry.languages.filter(l=>available.has(l.id)).map(({id,name,flag})=>({id,name,flag}));
-  return secureJson({pages,languages},request.method);
+  return secureJson({pages,languages,...(Object.keys(menuPageOrder).length?{menuPageOrder}:{})},request.method);
  }catch{return noService(request.method)}
 }

@@ -7,7 +7,7 @@ import {readEditorSnapshot} from '../adapters/editor-r2-repository.mjs';
 import {ACCESS_MODES, SPACE_VISIBILITIES, isMemberTypeId}
   from '../domain/member-access.mjs';
 import {isPrivateMediaReference} from '../security/public-media-boundary.mjs';
-import {privatePublicationIds} from '../domain/editor-public-projection-security.mjs';
+import {eligiblePublicPage,privatePublicationIds} from '../domain/editor-public-projection-security.mjs';
 
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const obj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
@@ -194,6 +194,19 @@ export function createCanonicalPrivateLoaders(env) {
       const data=await index();
       if(!data)throw Error('Canonical publication unavailable');
       return [...data.blockedLinkIds];
+    },
+    async authorizedCelebrationMenuOrder(celebrationId,authorizedIds){
+      const data=await index();
+      if(!data||!cid(celebrationId))return null;
+      const published=data.published,order=published.celebrationPageOrder?.[celebrationId];
+      if(!Array.isArray(order))return null;
+      const granted=new Set(authorizedIds);
+      const visible=(published.celebrationVisibility?.[celebrationId]??'published')==='published'&&
+        (published.celebrationAccessPolicies?.[celebrationId]?.mode??ACCESS_MODES.PUBLIC)===ACCESS_MODES.PUBLIC;
+      if(visible)for(const page of published.drafts?.[celebrationId]?.pages??[]){
+        if(page.group==='celebration'&&eligiblePublicPage(page)&&!data.blockedLinkIds.includes(page.id))granted.add(page.id);
+      }
+      return order.filter(id=>granted.has(id));
     },
     async publishedLanguageData(){
       const data=await index();

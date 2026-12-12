@@ -2952,6 +2952,22 @@ async function changePageMenuLabel(p){
   status.textContent='✓ Nom du menu modifié, sans changer le titre, le contenu ni les droits de la page.';
  }catch(error){siteNotice('Nom du menu conservé en brouillon : '+(error.message||error));render()}
 }
+async function moveCelebrationPage(pageId,neighborId,direction){
+ if(privateBusy||!privateCatalogue)return;
+ if(dirty||db._serverPending||serverSaving){
+  siteNotice('Enregistrez d’abord les modifications en cours.');
+  return;
+ }
+ privateBusy=true;
+ try{
+  privateCatalogue=await memberPanel.commandContent('move-celebration-page',{id:pageId,neighborId,direction});
+  // Do not reload or close the editor: moving a row does not edit its page.
+  status.textContent='✓ Ordre des pages enregistré.';
+ }catch(error){
+  siteNotice('Ordre non modifié : '+error.message);
+  try{await refreshPrivateCatalogue();}catch{}
+ }finally{privateBusy=false;render();}
+}
 function attachPagePublicationControls(list,group,navigation){
  if(!IS_STAGE||preview)return;
  // M033: one row, one ... menu per page. The old general pages received
@@ -2984,6 +3000,13 @@ function attachPagePublicationControls(list,group,navigation){
   },'sm'));
   actions.append(publicationActions('page',p,{selectPage}));
   if(group==='celebration'){
+   const at=navigation.findIndex(entry=>entry.page.id===p.id);
+   for(const [label,direction] of [['Monter',-1],['Descendre',1]]){
+    const neighbor=navigation[at+direction]?.page;
+    const move=b(label,()=>moveCelebrationPage(p.id,neighbor?.id,direction),'sm');
+    move.disabled=!privateCatalogue||privateBusy||!neighbor;
+    actions.append(move);
+   }
    const deletion=editorPageCommands.deletionPlan(db,p,STAGE_SEED?.celebrationId);
    if(!managed&&deletion.allowed){
     const remove=b('Supprimer la page',()=>removeCustomPage(p),'sm');

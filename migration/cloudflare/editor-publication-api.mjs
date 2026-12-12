@@ -15,6 +15,7 @@ import {
 } from './app/domain/editor-public-projection-security.mjs';
 import {indexCanonicalPublishedContent} from './app/persistence/private-canonical-content.mjs';
 import {privateReleaseReady} from './app/persistence/private-release-fence.mjs';
+import {orderCelebrationPages} from './app/domain/celebration-page-order.mjs';
 import {canAccessPage,SPACE_VISIBILITIES,ACCESS_MODES} from './app/domain/member-access.mjs';
 import {readLegacyMediaReferences,canSafelyDeleteMedia,inSavedContent} from './app/domain/editor-media-usage-safety.mjs';
 import {handleEditorMultipartUpload} from './app/application/editor-multipart-upload.mjs';
@@ -203,7 +204,7 @@ export function publicSnapshot(state,celebration){
  const celebrationVisible=mayDisplayCelebration(celebration)&&celebrationVisibleFor(celebration,visibility,plan?.visibility)&&
   (!plan||!!projectPublicPlan(plan));
  const record=celebrationVisible&&original?{
-  pages:projectPublicPages(original.pages,privateIds)
+  pages:orderCelebrationPages(projectPublicPages(original.pages,privateIds),published.celebrationPageOrder?.[celebration])
  }:null;
  const pages=projectPublicPages(published.shared?.pages,privateIds);
  const homeId=pages.some(p=>p.id===published.shared?.homeId)

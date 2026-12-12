@@ -25,7 +25,7 @@ export function projectAuthorizedMemberPages(response,languageId){
 
 // Public inputs already come from the published snapshot. Private inputs may
 // ONLY come from projectAuthorizedMemberPages, never from editor or draft data.
-export function celebrationStageNavigation(publicPages,authorizedPages,celebrationId){
+export function celebrationStageNavigation(publicPages,authorizedPages,celebrationId,explicitOrder){
  const result=publicPages.filter(p=>p.group==='celebration').map(p=>({...p,isMemberPage:false}));
  const seen=new Set(result.map(p=>p.id));
  const stages=['accueil-celebration','preparation','programme','mercredi','jeudi','vendredi','samedi','dimanche','apres-celebration'];
@@ -36,6 +36,10 @@ export function celebrationStageNavigation(publicPages,authorizedPages,celebrati
   const entry={...page,isMemberPage:true};
   if(next<0)result.push(entry);else result.splice(next,0,entry);
   seen.add(page.id);
+ }
+ if(Array.isArray(explicitOrder)){
+  const rank=new Map(explicitOrder.map((id,i)=>[id,i]));
+  result.sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity));
  }
  return result;
 }

@@ -8,6 +8,7 @@ import {celebrationCycle,validateNewCelebrationVersion,celebrationVersionKey} fr
 import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslation,setCelebrationSpaceTranslation} from '../domain/editor-localization.mjs';
 import {loadSevenStageContent} from '../../editor-demo-preparation-page.mjs';
 import {missingCelebrationPages,celebrationStageOf} from '../domain/celebration-standard-pages.mjs';
+import {orderCelebrationPages,adjacentCelebrationOrder} from '../domain/celebration-page-order.mjs';
 import {managedPage} from '../security/private-editor-boundary.mjs';
 import {acknowledgePrivateRelease,privateReleaseReady,validCelebrationId} from '../persistence/private-release-fence.mjs';
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -345,8 +346,10 @@ const reply=(body,status=200)=>Response.json(body,{status,headers:{
  'x-robots-tag':'noindex, nofollow, noarchive','referrer-policy':'no-referrer'}});
 function readResult(state,cid){
  const pub=state.published??{};
+ const record=copy(state.drafts[cid]??emptyRecord());
+ record.pages=orderCelebrationPages(record.pages,pub.celebrationPageOrder?.[cid]);
  return {ok:true,revision:state.version,publishedRevision:state.publishedRevision??0,
-  record:copy(state.drafts[cid]??emptyRecord()),
+  record,
   pageReleases:Object.values(pub.privatePageReleases??{}).filter(e=>e.celebrationId===cid),
   spaceReleases:Object.values(pub.privateSpaceReleases??{}).filter(e=>e.celebrationId===cid),
   celebrationVisibility:pub.celebrationVisibility?.[cid]??'draft',
@@ -540,10 +543,10 @@ export async function handlePrivateEditorCommand(request,env){
   if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return reply({ok:false,error:'Format invalide'},415);
   const raw=await request.text();if(raw.length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Commande trop volumineuse');
   let b;try{b=JSON.parse(raw)}catch{invalid()}
-  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version','rename-menu'].includes(b.action))invalid();
+  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version','rename-menu','move-celebration-page'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -565,7 +568,17 @@ export async function handlePrivateEditorCommand(request,env){
    await acknowledgePrivateRelease(env.DB,state.published,cid,state.publishedRevision,releasedSpaces(state.published,cid));
    return reply({...readResult(state,cid),privateReleaseReady:true});
   }
-  if(b.action==='rename-menu'){
+  if(b.action==='move-celebration-page'){
+   if(!stable(b.id)||!stable(b.neighborId)||![-1,1].includes(b.direction))invalid();
+   const pub=state.published;
+   const order=adjacentCelebrationOrder(state.drafts[cid]?.pages,pub.celebrationPageOrder?.[cid],
+    b.id,b.neighborId,b.direction);
+   if(!order)conflict();
+   (pub.celebrationPageOrder??={})[cid]=order;
+   // This is navigation metadata only, not a new private-release epoch.
+   state.publishedRevision=(state.publishedRevision??0)+1;
+   state.publishedAt=new Date().toISOString();
+  }else if(b.action==='rename-menu'){
    if(!stable(b.id)||own(b,'spaceId')&&!stable(b.spaceId))invalid();
    const label=privateMenuLabel(b.menuLabel),record=state.drafts[cid];
    const p=record&&getPage(record,b.id,b.spaceId);

@@ -6,7 +6,7 @@ import {createHmac} from 'node:crypto';
 import {sha256} from '../migration/cloudflare/auth-api.mjs';
 import {handlePrivateEditorCommand} from '../migration/cloudflare/app/application/private-editor-publication-service.mjs';
 import {createCanonicalPrivateLoaders} from '../migration/cloudflare/app/persistence/private-canonical-content.mjs';
-import {handleCanonicalPrivatePage} from '../migration/cloudflare/app/application/private-content-read-service.mjs';
+import {handleCanonicalPrivatePage,handleCanonicalPrivateListAll} from '../migration/cloudflare/app/application/private-content-read-service.mjs';
 import {publicSnapshot,handleEditorPublication} from '../migration/cloudflare/editor-publication-api.mjs';
 import {handleServerDraft} from '../migration/cloudflare/editor-server-draft-api.mjs';
 import {EDITOR_SNAPSHOT_KEY} from '../migration/cloudflare/app/ports/editor-snapshot-contract.mjs';
@@ -496,5 +496,50 @@ test('A private menu label updates only that label, without releasing content or
   assert.deepEqual(f.state.published.privateReleaseRevisions,old.published.privateReleaseRevisions);
   assert.equal((await f.send({action:'rename-menu',id:root,menuLabel:'Invalid\nMenu'})).status,400);
   assert.equal((await f.send({action:'rename-menu',id:root,menuLabel:'Denied'},PART)).status,401);
+ }finally{f.close()}
+});
+
+test('moving default and extra pages is order-only for public visitors and entitled members',async()=>{
+ const f=await fixture();try{
+  const {root}=await f.create();
+  assert.equal((await f.publish('page',root)).status,200);
+  const extra='extra-01234567-89ab-4cde-8f01-123456789abc-41';
+  const after=structuredClone(f.state);
+  const record=after.drafts['41'];
+  record.pages.splice(0,0,{id:'accueil-celebration-41',name:'Accueil',group:'celebration',
+   visibility:'published',blocks:[{kind:'text',text:'WELCOME'}]});
+  record.pages.push({id:extra,name:'Infos',group:'celebration',visibility:'published',blocks:[{kind:'text',text:'EXTRA'}]},
+   {id:'samedi-41',name:'Masqué',group:'celebration',visibility:'hidden',blocks:[{kind:'text',text:'HIDDEN'}]});
+  after.published.drafts['41'].pages=record.pages.map(p=>p.id===root
+   ?after.published.drafts['41'].pages.find(x=>x.id===p.id):p);
+  const old=await f.env.EDITOR_BUCKET.get(EDITOR_SNAPSHOT_KEY);
+  await f.env.EDITOR_BUCKET.put(EDITOR_SNAPSHOT_KEY,JSON.stringify(after),{onlyIf:{etagMatches:old.etag}});
+  const before=structuredClone(f.state),batches=f.batches;
+  const move={action:'move-celebration-page',id:extra,neighborId:root,direction:-1};
+  assert.equal((await f.send(move,PART)).status,401);
+  assert.equal((await f.send({...move,expectedRevision:0})).status,409);
+  assert.equal((await f.send({...move,neighborId:'accueil-celebration-41'})).status,409);
+  assert.equal((await f.send({...move,neighborId:'samedi-41',direction:1,visibility:'published'})).status,400);
+  const moved=await f.send(move);
+  assert.equal(moved.status,200,JSON.stringify(moved));
+  assert.deepEqual(moved.record.pages.map(p=>p.id),['accueil-celebration-41','mercredi-41',extra,root,'samedi-41']);
+  const home=await f.send({action:'move-celebration-page',id:'accueil-celebration-41',neighborId:'mercredi-41',direction:1});
+  assert.equal(home.status,200,JSON.stringify(home));
+  assert.deepEqual(publicSnapshot(f.state,'41').record.pages.map(p=>p.id),['mercredi-41','accueil-celebration-41',extra]);
+  assert.deepEqual(f.state.drafts,before.drafts);
+  assert.deepEqual(f.state.published.drafts,before.published.drafts);
+  assert.deepEqual(f.state.published.privateReleaseRevisions,before.published.privateReleaseRevisions);
+  assert.equal(f.batches,batches);
+  assert.equal((await f.member(root)).status,200);
+  const list=async token=>handleCanonicalPrivateListAll(new Request(SITE+'/list',{
+   headers:token?{authorization:'Bearer '+token}:{}}),f.env);
+  assert.equal((await list(null)).status,404);
+  const visible=await (await list(PART)).json();
+  assert.deepEqual(visible.menuPageOrder['41'],['mercredi-41','accueil-celebration-41',extra,root]);
+  assert.doesNotMatch(JSON.stringify(visible),/samedi-41/);
+  assert.deepEqual(await createCanonicalPrivateLoaders(f.env).authorizedCelebrationMenuOrder('41',[]),
+   ['mercredi-41','accueil-celebration-41',extra]);
+  await f.send({action:'save',pages:[page('draft-page:new')]});
+  assert.deepEqual(publicSnapshot(f.state,'41').record.pages.map(p=>p.id),['mercredi-41','accueil-celebration-41',extra]);
  }finally{f.close()}
 });
