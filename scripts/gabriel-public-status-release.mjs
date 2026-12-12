@@ -65,8 +65,8 @@ async function smoke(){
  assert.equal(pages.find(p=>p.id.startsWith('extra-')).menuLabel,'en accès libre');
  assert.equal(pages.some(p=>p.name==='Accueil réservé'),false);
  const snapshot=await get('/api/editor-publication?celebration=101');assert.equal(snapshot.status,200);
- const data=await snapshot.json(),record=data.record?.pages?.find(p=>p.id==='programme-101');
- assert.ok(record?.blocks?.length,'Existing Programme not in the published snapshot');
+ const data=await snapshot.json(),record=data.record;
+ assert.ok(record?.pages?.length,'Michaël public control has no pages');
  return createHash('sha256').update(JSON.stringify(record)).digest('hex');
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -101,7 +101,7 @@ if(phase==='preflight'){
  await preflight();
  writeFileSync(marker,JSON.stringify({candidate,before}),{mode:0o600});
  await setVersion(candidate,previous);
- assert.equal(await smoke(),before,'Existing Programme changed during rollout');
+ assert.equal(await smoke(),before,'Public control for Michaël changed during rollout');
  console.log('GABRIEL_PUBLIC_STATUS_CODE_ONLY_PUBLISHED');
 }else if(phase==='rollback'){
  if(!existsSync(marker)){console.log('NO_PRODUCTION_ACTIVATION');process.exit(0);}
