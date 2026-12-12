@@ -3109,7 +3109,7 @@ function m035EntrySettings(homePage){
  const body=n('div','m035-entry-fields');
  body.append(n('p','hint','Ces deux choix définissent l’image de couverture : une pour ordinateur, une pour téléphone. Le contenu de la page reste séparé.'));
  const imageFields=n('div','m048-home-images');
- const imageUpdates=[],legacyCover=firstHomeCoverBlock(homePage.blocks)?.src||'';
+ const imageUpdates=[],buttonUpdates=[],legacyCover=firstHomeCoverBlock(homePage.blocks)?.src||'';
  for(const [key,title,ratio] of [
   ['desktopImage','Image d’accueil — ordinateur','12:5 (ex. 2400 × 1000)'],
   ['mobileImage','Image d’accueil — téléphone','9:16 (ex. 1080 × 1920)']
@@ -3119,7 +3119,7 @@ function m035EntrySettings(homePage){
   // The previews simulate each device’s visible cover area.
   const desktop=key==='desktopImage';
   const frame=n('div','m049-home-viewport '+(desktop?'is-desktop':'is-mobile'));
-  frame.setAttribute('role','img');
+  frame.setAttribute('role','group');
   frame.setAttribute('aria-label','Aperçu : '+title);
   const thumb=n('img','m048-image-preview');
   thumb.alt='';
@@ -3134,10 +3134,50 @@ function m035EntrySettings(homePage){
      'Aucune couverture définie pour cet écran.';
   };
   imageUpdates.push(updateImage);updateImage();
-  frame.append(thumb);
+  const positionKey=desktop?'desktopPositionY':'mobilePositionY';
+  const positionValue=()=>values[positionKey]??values.positionY??0;
+  const device=desktop?'ordinateur':'téléphone';
+  const labelPreview=n('span','m050-device-button');
+  const position=n('label','m035-entry-field m043-entry-position','Position du bouton · '+device);
+  const slider=n('input');slider.type='range';slider.min='10';slider.max='90';slider.step='1';
+  slider.setAttribute('aria-label','Position verticale du bouton sur l’image '+device);
+  const posValue=n('span','m043-entry-position-value');
+  const repaint=()=>{
+   const y=positionValue();
+   slider.value=String(y||85);
+   posValue.textContent=y?'Position : '+y+' %':'Position initiale';
+   labelPreview.textContent=values.label||'Bienvenue';
+   labelPreview.style.color=values.color;labelPreview.style.backgroundColor=values.background;
+   labelPreview.style.borderColor=values.borderColor;
+   labelPreview.style.borderWidth=Math.min(values.borderWidth,3)+'px';
+   labelPreview.style.borderRadius=values.radius+'px';
+   // Explicit sizes are scaled to the corresponding reference device width.
+   const ratio=desktop?1440:390;
+   labelPreview.style.width=values.width?(values.width*100/ratio)+'cqw':'';
+   labelPreview.style.minHeight=values.height?(values.height*100/ratio)+'cqw':'';
+   labelPreview.style.top=y?'clamp(16px, '+y+'%, calc(100% - 16px))':'';
+   labelPreview.classList.toggle('is-placed',Boolean(y));
+   labelPreview.hidden=!values.enabled;
+  };
+  buttonUpdates.push(repaint);
+  slider.oninput=()=>{values[positionKey]=Number(slider.value);modify()};
+  position.append(slider,posValue);
+  const reset=b('Position initiale',()=>{values[positionKey]=0;modify()},'sm');
+  const movePreview=e=>{
+   const rect=frame.getBoundingClientRect();
+   if(!rect.height)return;
+   values[positionKey]=Math.max(10,Math.min(90,Math.round((e.clientY-rect.top)*100/rect.height)));
+   modify();
+  };
+  labelPreview.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return;
+   e.preventDefault();labelPreview.setPointerCapture(e.pointerId);
+  };
+  labelPreview.onpointermove=e=>{if(labelPreview.hasPointerCapture(e.pointerId))movePreview(e)};
+  frame.append(thumb,labelPreview);
   group.append(frame,n('small','hint',desktop?
    'L’image remplit toute la largeur sous le titre. Le bas peut être recadré selon la taille de la fenêtre.':
-   'Simulation téléphone : écran 390 × 844, en-tête 62 px. Le recadrage peut varier selon le téléphone.'));
+   'Image entière. Des marges peuvent apparaître selon la forme de l’écran.'),position,reset);
   const actions=n('div','file-actions');
   const choose=b(desktop?'Choisir l’image ordinateur':'Choisir l’image téléphone',()=>{
    const imageTarget={
@@ -3151,18 +3191,7 @@ function m035EntrySettings(homePage){
  }
  body.append(imageFields);
  body.append(n('small','hint','Les images se changent ici, indépendamment. Une image déjà utilisée sur une autre page reste intacte.'));
- const preview=n('span','m035-entry-preview',values.label);
- const paint=()=>{
-  preview.textContent=values.label||'Bienvenue';
-  preview.style.color=values.color;preview.style.backgroundColor=values.background;
-  preview.style.borderColor=values.borderColor;
-  preview.style.borderWidth=values.borderWidth+'px';
-  preview.style.borderRadius=values.radius+'px';
-  preview.style.width=values.width?values.width+'px':'';
-  preview.style.minHeight=values.height?values.height+'px':'';
-  preview.style.top=(values.positionY||85)+'%';
-  preview.hidden=!values.enabled;
- };
+ const paint=()=>buttonUpdates.forEach(update=>update());
  const modify=()=>{homePage.homeEntryButton={...values};mark();paint()};
  const toggle=n('label','m035-entry-check');
  const checkbox=n('input');checkbox.type='checkbox';checkbox.checked=values.enabled;
@@ -3219,36 +3248,6 @@ function m035EntrySettings(homePage){
   field.append(input);sizes.append(field);
  }
  body.append(sizes,n('small','hint','Laissez un champ vide pour conserver la dimension automatique.'));
- const position=n('label','m035-entry-field m043-entry-position','↕ Déplacer le bouton de haut en bas sur l’image');
- const slider=n('input');slider.type='range';slider.min='10';slider.max='90';slider.step='1';
- slider.value=String(values.positionY||85);
- slider.setAttribute('aria-label','Position verticale du bouton sur l’image');
- const posHelp=n('small','hint','Glissez le curseur ou déplacez le bouton dans l’aperçu ci-dessous.');
- const posValue=n('span','m043-entry-position-value',values.positionY?'Position : '+values.positionY+' %':'Position initiale');
- slider.oninput=()=>{values.positionY=Number(slider.value);posValue.textContent='Position : '+values.positionY+' %';modify()};
- position.append(slider,posValue);body.append(position,posHelp);
- const reset=b('Revenir à la position initiale',()=>{
-  values.positionY=0;slider.value='85';posValue.textContent='Position initiale';modify();
- },'sm');
- body.append(reset);
- const sample=n('div','m035-entry-preview-wrap');
- sample.setAttribute('role','group');sample.setAttribute('aria-label','Aperçu de l’emplacement du bouton');
- sample.append(preview);body.append(sample);
- const movePreview=e=>{
-  const rect=sample.getBoundingClientRect();if(!rect.height)return;
-  values.positionY=Math.max(10,Math.min(90,Math.round((e.clientY-rect.top)*100/rect.height)));
-  slider.value=String(values.positionY);posValue.textContent='Position : '+values.positionY+' %';
-  modify();
- };
- preview.style.touchAction='none';
- preview.onpointerdown=e=>{
-  if(!e.isPrimary)return;
-  e.preventDefault();preview.setPointerCapture(e.pointerId);movePreview(e);
- };
- preview.onpointermove=e=>{if(preview.hasPointerCapture(e.pointerId))movePreview(e)};
- preview.onpointerup=e=>{
-  if(preview.hasPointerCapture(e.pointerId))preview.releasePointerCapture(e.pointerId);
- };
  paint();
  const apply=b('Appliquer l’accueil sur le site',async()=>{
   const label=String(values.label||'').trim();
@@ -3276,7 +3275,8 @@ function m035EntrySettings(homePage){
     return;
    }
    if(!Number.isSafeInteger(result.revision)||result.pageId!==homePage.id||
-      result.button?.label!==label)
+      result.button?.label!==label||
+     ['desktopPositionY','mobilePositionY'].some(key=>result.button?.[key]!==values[key]))
     throw Error('Le serveur n’a pas confirmé les réglages du bouton.');
    serverRevision=result.revision;db._serverRevision=serverRevision;
    homePage.homeEntryButton={...values,label};db._serverPending=false;
@@ -3389,7 +3389,8 @@ function pageWorkspace(group,mount=w){
    row.append(b('Enregistrer',saveCurrentContent,'sm m022-save'));
    right.append(row);
   if(!privateEdit&&p.id==='neutral-accueil-general'&&editingLanguageId==='fr')
-   right.append(m035EntrySettings(canonicalPage()));
+   right.append(m035EntrySettings(canonicalPage()),n('p','hint m050-home-content-note',
+    'Contenu de la page : les blocs s’affichent en dehors de l’image de couverture.'));
   if((privateEdit?.languageId||editingLanguageId)!=='fr'){
    const field=n('label','editor-language-title','Titre de la page dans cette langue');
    const input=n('input');input.type='text';input.maxLength=180;input.value=p.name;

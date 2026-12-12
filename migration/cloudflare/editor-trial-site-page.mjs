@@ -256,7 +256,7 @@ body.is-splash-home .m033-splash-image{
 }
 
 /* Homepage only. The cover fills the width and stops at the viewport bottom.
-   The phone retains its existing height and crop. */
+   Phones retain the full artwork within the space below their header. */
 body.is-splash-home .footer{display:none!important}
 body.is-splash-home .site-paper,
 body.is-splash-home.is-neutral-preview .site-paper{
@@ -286,10 +286,22 @@ body.is-splash-home .site-menu-bar.has-nav-title{min-height:76px!important}
  body.is-splash-home #stage-main{height:100%}
  body.is-splash-home .m034-home-flow{max-width:1280px;margin-inline:auto}
 }
+@media(min-width:701px){
+ body.is-splash-home .m035-welcome-button[data-desktop-position]{
+  bottom:auto;top:clamp(var(--welcome-half),var(--welcome-desktop-y),calc(100% - var(--welcome-half)));
+  transform:translate(-50%, -50%)
+ }
+}
 @media(max-width:700px){
+ body.is-splash-home{
+  display:grid!important;height:100svh;grid-template-rows:auto minmax(0,1fr);overflow:visible
+ }
  body.is-splash-home .site-menu-bar.has-nav-title{min-height:62px!important}
- body.is-splash-home .m033-splash-enter{
-  height:calc(100svh - 62px)!important;min-height:260px!important
+ body.is-splash-home #stage-main{height:100%}
+ body.is-splash-home .m033-splash-image{object-fit:contain!important;object-position:center!important}
+ body.is-splash-home .m035-welcome-button[data-mobile-position]{
+  bottom:auto;top:clamp(var(--welcome-half),var(--welcome-mobile-y),calc(100% - var(--welcome-half)));
+  transform:translate(-50%, -50%)
  }
 
  body.is-splash-home .site-paper,

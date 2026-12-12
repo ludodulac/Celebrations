@@ -15,6 +15,6 @@ export function renderEditorFrame(ctx){
  if(undoAnchor===null)resetUndoHistory();
  ensureUndoButton();
  const shell=document.querySelector('.stage-editor');
- if(shell){const general=page()?.group==='page';shell.classList.toggle('is-neutral',general);shell.classList.toggle('is-celebration',!general);
+ if(shell){const general=tab==='pages'||tab==='footer'||page()?.group==='page';shell.classList.toggle('is-neutral',general);shell.classList.toggle('is-celebration',!general);
 }
  applyPalette();w.replaceChildren();document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));el('preview-btn').textContent=preview?'Revenir à l’édition':'Aperçu du brouillon';if(tab==='pages')pages();else if(tab==='footer')footerPages();else if(tab==='celebrations')celebrations();else if(tab==='media')media();else if(tab==='guide')userGuide();else if(['members-spaces','participants','languages-categories'].includes(tab)&&memberSpaces)memberSpaces();else settings();}

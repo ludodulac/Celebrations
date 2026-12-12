@@ -6,7 +6,7 @@ import {DEFAULT_HOME_ENTRY_BUTTON} from '../migration/cloudflare/app/domain/edit
 
 const origin='https://www.ronde-des-archanges-universelle.eu';
 const id='neutral-accueil-general';
-const covers={...DEFAULT_HOME_ENTRY_BUTTON,desktopImage:'/media/computer-cover.webp',mobileImage:'/media/phone-cover.webp'};
+const covers={...DEFAULT_HOME_ENTRY_BUTTON,desktopImage:'/media/computer-cover.webp',mobileImage:'/media/phone-cover.webp',positionY:52,desktopPositionY:29,mobilePositionY:70};
 const shared={homeId:id,pages:[{id,name:'Accueil',group:'page',visibility:'published',homeEntryButton:covers,blocks:[
  {id:'legacy',kind:'image',src:'/media/legacy-cover.webp',text:'Ancienne couverture'},
  {id:'text',kind:'text',text:'Texte de présentation'},
@@ -28,7 +28,7 @@ const snapshot={ok:true,revision:1,shared,record:drafts['101'],plans:[],publishe
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
  ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
- for(const [width,height] of [[1440,676],[1440,900],[1366,768],[1024,600],[390,844]]){
+ for(const [width,height] of [[1440,676],[1440,900],[1366,768],[1024,600],[390,844],[393,700],[320,568]]){
   const page=await browser.newPage({viewport:{width,height},isMobile:width<500,hasTouch:width<500});
   page.setDefaultTimeout(7500);
   const errors=[];const mutations=[];
@@ -65,15 +65,23 @@ try{
   assert.equal(await desktopPreview.locator('img').evaluate(img=>getComputedStyle(img).objectFit),'cover');
   const preview=await desktopPreview.boundingBox();
   assert.ok(Math.abs(preview.width-(1440/600)*preview.height)<3,'The editor simulates the available desktop space');
+  assert.ok(await page.locator('.stage-editor.is-neutral').count(), 'General home is not in the archangel frame');
+  assert.match(await page.locator('.m050-home-content-note').innerText(),/en dehors de l’image/);
+  const positions=coverSettings.locator('input[type="range"]');
+  assert.deepEqual(await positions.evaluateAll(nodes=>nodes.map(x=>Number(x.value))),[29,70]);
+  await positions.nth(1).fill('38');
+  assert.deepEqual(await positions.evaluateAll(nodes=>nodes.map(x=>Number(x.value))),[29,38]);
+  const tops=await coverSettings.locator('.m050-device-button').evaluateAll(nodes=>nodes.map(x=>x.style.top));
+  assert.match(tops[0],/29%/);assert.match(tops[1],/38%/);
   await page.goto(origin+'/');
   const cover=page.locator('.m033-splash-image');await cover.waitFor();
-  const actual=width<500?covers.mobileImage:covers.desktopImage;
+  const actual=width<=700?covers.mobileImage:covers.desktopImage;
   await page.waitForFunction(path=>document.querySelector('.m033-splash-image')?.currentSrc.endsWith(path),actual);
   await cover.evaluate(img=>img.decode());
   const geometry=await cover.evaluate(img=>{
    const rect=img.getBoundingClientRect(),style=getComputedStyle(img);
    const header=document.querySelector('.site-menu-bar').getBoundingClientRect();
-   const scale=Math.max(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
+   const scale=(style.objectFit==='cover'?Math.max:Math.min)(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
    return {width:rect.width,height:rect.height,top:rect.top,bottom:rect.bottom,fit:style.objectFit,
     position:style.objectPosition,viewport:innerHeight,viewportWidth:document.documentElement.clientWidth,headerBottom:header.bottom,
     left:rect.left,overflow:getComputedStyle(img.closest('.m033-splash-enter')).overflow,
@@ -91,10 +99,17 @@ try{
    await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
    assert.ok(await page.evaluate(()=>window.scrollY>0),'Content below the cover remains reachable');
   }else{
-   assert.equal(geometry.fit,'cover');
-   assert.equal(geometry.position,'50% 0%');
-   assert.ok(Math.abs(geometry.height-(geometry.viewport-62))<2,'Phone retains its existing full-screen crop');
+   assert.equal(geometry.fit,'contain');
+   assert.equal(geometry.position,'50% 50%');
+   assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,'Cover fits available phone viewport');
+   assert.ok(geometry.imageHeight<=geometry.height+.1&&geometry.imageWidth<=geometry.width+.1,
+    'No pixels are cropped on a phone');
   }
+  const ratio=await page.locator('.m035-welcome-button').evaluate(label=>{
+   const rect=label.getBoundingClientRect(),frame=label.parentElement.getBoundingClientRect();
+   return (rect.top+rect.height/2-frame.top)/frame.height;
+  });
+  assert.ok(Math.abs(ratio-(width>700?.29:.70))<.035,'Each screen uses its own published button position');
   assert.equal(await page.locator('#stage-main img[alt="Ancienne couverture"]').count(),0);
   assert.equal(await page.locator('#stage-main img[alt="Illustration éditoriale"]').count(),1);
   assert.deepEqual(mutations,[]);

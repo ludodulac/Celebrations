@@ -54,7 +54,7 @@ test('native picture chooses phone 9:16 or desktop landscape without duplicate i
  assert.match(TRIAL_SITE_CLIENT,/image\.src=splashSource/);
  assert.match(TRIAL_SITE_CLIENT,/welcomeButton\.desktopImage/);
  assert.match(M033_SPLASH_HOME_CSS,/\.footer\{display:none!important\}/);
- assert.match(M033_SPLASH_HOME_CSS,/100svh - 62px/);
+ assert.match(M033_SPLASH_HOME_CSS,/@media\(max-width:700px\)\{[\s\S]*object-fit:contain!important/);
  assert.match(M033_SPLASH_HOME_CSS,/site-nav-title/);
 });
 test('administration offers both image proportions and existing media picker',()=>{
@@ -74,7 +74,7 @@ test('admin preview uses published viewport geometry and updates on image select
  assert.match(source,/m049-home-viewport/);
  assert.match(source,/remplit toute la largeur/);
  assert.doesNotMatch(source,/1440 × 600/);
- assert.match(source,/390 × 844/);
+ assert.match(source,/Image entière\. Des marges peuvent apparaître/);
  assert.match(source,/imageUpdates\.forEach\(update=>update\(\)\);modify\(\)/);
  const style=readFileSync(new URL('../migration/cloudflare/app/styles/admin/style.mjs',import.meta.url),'utf8');
  assert.match(style,/is-desktop\{aspect-ratio:1440 \/ 600\}/);
@@ -90,4 +90,21 @@ test('celebration page editor shows images at their natural height, matching the
  assert.match(source,/img\.style\.height='auto'/);
  assert.match(source,/img\.style\.width='100%'/);
  assert.match(source,/input\.min='20';input\.max='100'/);
+});
+
+test('new device positions are independently validated, preserve zero and project to public',()=>{
+ const settings={...DEFAULT_HOME_ENTRY_BUTTON,positionY:52,desktopPositionY:24,mobilePositionY:0};
+ assert.equal(validHomeEntryButton(settings),true);
+ assert.equal(normalizeHomeEntryButton(settings).mobilePositionY,0);
+ assert.equal(normalizeHomeEntryButton(settings).desktopPositionY,24);
+ const old=normalizeHomeEntryButton({...DEFAULT_HOME_ENTRY_BUTTON,positionY:52});
+ assert.equal(old.mobilePositionY,undefined);
+ assert.equal(old.desktopPositionY,undefined);
+ for(const x of [null,'30',9,91,35.8]){
+  assert.equal(validHomeEntryButton({...settings,mobilePositionY:x}),false);
+  assert.equal(validHomeEntryButton({...settings,desktopPositionY:x}),false);
+ }
+ const page=projectPublicPage({id:'neutral-accueil-general',name:'Accueil',group:'page',
+  visibility:'published',homeEntryButton:settings,blocks:[]});
+ assert.deepEqual(page.homeEntryButton,normalizeHomeEntryButton(settings));
 });
