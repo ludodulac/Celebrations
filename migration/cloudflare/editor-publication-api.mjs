@@ -509,6 +509,10 @@ export async function handleEditorPublication(request,env){
   const page=source?.find(p=>p.id===body.pageId);
   if(!page)return err('Page introuvable',404);
   page.visibility=body.visibility;
+  // An authenticated, explicit legacy-page publication must agree with the
+  // optional status carried by pages formerly edited through the new editor.
+  // The managed-page boundary above still rejects reserved pages.
+  if(Object.hasOwn(page,'publicationStatus'))page.publicationStatus=body.visibility;
   const dest=isShared?pub.shared.pages:(pub.drafts[body.celebration]||={pages:[],celebrationDates:{},celebrationTimes:{}}).pages;
   const ix=dest.findIndex(p=>p.id===body.pageId);
   if(body.visibility==='published'){

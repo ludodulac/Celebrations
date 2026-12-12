@@ -312,3 +312,57 @@ test('all old media families can be removed from admin across sessions without c
  }
  assert.deepEqual((await readEditorState(bucket)).state.drafts,draftBefore);
 });
+
+test('explicit public publication clears a stale draft status only on the selected page',async()=>{
+ const state=initial();
+ const [home,free]=state.drafts['101'].pages;
+ home.id='accueil-celebration-101';
+ home.visibility='published';
+ home.publicationStatus='draft';
+ free.visibility='published';
+ free.publicationStatus='draft';
+ const hidden={id:'mercredi-101',name:'Mercredi',group:'celebration',
+  visibility:'hidden',publicationStatus:'draft',blocks:[{id:'secret',kind:'text',text:'not public'}]};
+ const reserved={id:'jeudi-101',name:'Jeudi',group:'celebration',privateManaged:true,
+  visibility:'published',publicationStatus:'draft',accessPolicy:{mode:'ALL_PRIVATE_TYPES'},blocks:[]};
+ state.drafts['101'].pages.push(hidden,reserved);
+ state.shared.celebrationVisibility={'101':'published'};
+ state.published={drafts:structuredClone(state.drafts),shared:structuredClone(state.shared),
+  celebrationVisibility:{'101':'published'},plans:[]};
+ assert.deepEqual(publicSnapshot(state,'101').record.pages,[]);
+ const bucket=new Bucket(state),e=await env(bucket),cookie=await signedCookie();
+ const post=(id,rev,visibility='published')=>handleEditorPublication(body({kind:'page',
+  celebration:'101',expectedRevision:rev,visibility,pageId:id},cookie),e);
+ for(const [index,page] of [home,free].entries()){
+  const res=await post(page.id,index+1);
+  assert.equal(res.status,200,await res.text());
+ }
+ const saved=(await readEditorState(bucket)).state;
+ assert.deepEqual(publicSnapshot(saved,'101').record.pages.map(p=>p.id),[home.id,free.id]);
+ assert.deepEqual(saved.drafts['101'].pages.slice(2),[hidden,reserved]);
+ assert.equal((await post(reserved.id,3)).status,403);
+ assert.equal((await readEditorState(bucket)).state.version,3);
+ assert.equal((await post(home.id,3,'hidden')).status,200);
+ const masked=(await readEditorState(bucket)).state;
+ assert.deepEqual(publicSnapshot(masked,'101').record.pages.map(p=>p.id),[free.id]);
+});
+
+test('saving an already released page cannot reintroduce a stale draft status',async()=>{
+ const state=initial();
+ const p=state.drafts['101'].pages[0];
+ p.visibility='published';
+ p.publicationStatus='published';
+ state.published={drafts:structuredClone(state.drafts),shared:structuredClone(state.shared),
+  celebrationVisibility:{'101':'published'},plans:[]};
+ const edited=structuredClone(state.drafts['101']);
+ edited.pages[0].publicationStatus='draft';
+ const bucket=new Bucket(state),e=await env(bucket),cookie=await signedCookie();
+ const request=new Request(host+'/api/editor-open-draft',{method:'POST',
+  headers:{origin:host,cookie,'content-type':'application/json'},
+  body:JSON.stringify({celebration:'101',record:edited,expectedRevision:1,
+   plans:[],shared:state.shared,publishPageId:p.id})});
+ assert.equal((await handleServerDraft(request,e)).status,200);
+ const saved=(await readEditorState(bucket)).state;
+ assert.equal(saved.published.drafts['101'].pages[0].publicationStatus,'published');
+ assert.deepEqual(publicSnapshot(saved,'101').record.pages.map(p=>p.id),[p.id]);
+});

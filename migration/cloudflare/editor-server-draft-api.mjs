@@ -85,6 +85,10 @@ export function refreshAlreadyPublishedPage(state,record,shared,celebration,page
  }
  const replacement=JSON.parse(JSON.stringify(source));
  replacement.visibility='published';
+ // A content save on an already published legacy page preserves the explicit
+ // publication decision, even if the draft carries an old status field.
+ if(prior.publicationStatus==='published'&&replacement.publicationStatus==='draft')
+  replacement.publicationStatus='published';
  const at=targetPages.findIndex(p=>p.id===pageId);
  targetPages[at]=replacement;
  if(isGeneral){
