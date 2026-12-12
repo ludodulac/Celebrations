@@ -1,3 +1,4 @@
+import {projectSharedPageOrder} from '../domain/shared-page-order.mjs';
 import {ACCESS_MODES} from '../domain/member-access.mjs';
 import {isPrivateMediaReference} from './public-media-boundary.mjs';
 const own=(x,k)=>Object.hasOwn(x??{},k);
@@ -36,6 +37,7 @@ export function mergeLegacyRecord(previous,incoming){
 export function legacyEditorView(state){
  const drafts=Object.fromEntries(Object.entries(state.drafts??{}).map(([id,r])=>[id,legacyRecord(r)]));
  const shared=legacyRecord(state.shared),hidden=new Set();
+ if(shared)shared.pages=projectSharedPageOrder(shared.pages,state.sharedPageOrder);
  for(const r of [state.shared,...Object.values(state.drafts??{})]){
   for(const p of r?.pages??[])if(managedPage(p))hidden.add(p.id);
   for(const s of r?.spaces??[])for(const p of s.pages??[])hidden.add(p.id);

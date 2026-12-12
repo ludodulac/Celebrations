@@ -1240,7 +1240,7 @@ let serverRevision=null,serverBaseRevision=null,serverRemoteVersion=0,serverSavi
 // M031: server-published R2 visibility is authoritative, not browser-local draft state.
 let serverPublishedCelebrationVisibility=null;
 let serverBaseRecord=null,serverBaseShared=null,serverBasePlans=null,serverBaseLocalization=null;
-let serverSaveQueued=false,serverLocalEditCounter=0;
+let serverSaveQueued=false,serverLocalEditCounter=0,sharedMovePending=false;
 const serverSame=(a,b)=>editorSyncPolicy.same(a,b);
 const serverHeaders=()=>({});
 function serverMessage(message){
@@ -1432,6 +1432,7 @@ async function serverRecord(){
  return {record,localization};
 }
 async function serverSave(){
+ if(sharedMovePending){serverMessage('Attendez la confirmation du déplacement.');return false}
  if(privateEdit)return savePrivatePage();
  if(serverSaving){serverSaveQueued=true;return false}
  if(serverRevision===null||!serverBaseRecord||!serverBaseShared||!serverBasePlans){
@@ -1660,7 +1661,7 @@ function syncSecondarySave(){
   secondary.disabled=primary.disabled;secondary.textContent=primary.textContent;
  }
 }
-function saveCurrentContent(){if(privateEdit){void savePrivatePage();return}if(IS_STAGE){save();void serverSave()}else save(true)}
+function saveCurrentContent(){if(sharedMovePending){serverMessage('Attendez la confirmation du déplacement.');return}if(privateEdit){void savePrivatePage();return}if(IS_STAGE){save();void serverSave()}else save(true)}
 function mark(){
  commitLocalizedView();
  if(IS_STAGE&&!privateEdit){serverLocalEditCounter++;db._serverPending=true;}
@@ -2862,10 +2863,60 @@ async function removeCustomPage(q){
  if(typeof clearLocaleView==='function')clearLocaleView();selectedBlockId=null;mark();save();render();
  void serverSave();
 }
-function moveGeneralPage(p,dir){
- if(dirty){save();if(dirty)return}
- if(!editorPageCommands.moveGeneralPage(db,p,dir))return;
- mark();save();render();
+async function moveGeneralPage(p,dir){
+ if(sharedMovePending||privateBusy||privateEdit)return;
+ if(dirty||db._serverPending||serverSaving){
+  siteNotice('Enregistrez d’abord les modifications en cours.');
+  return;
+ }
+ const group=p.placement==='footer'?'footer':'page';
+ const adjacent=editorPageModel.groupPages(db.pages,group);
+ const neighbor=adjacent[adjacent.indexOf(p)+dir];
+ if(!adjacent.includes(p)||!neighbor)return;
+ const expectedRevision=serverRevision;
+ if(!Number.isSafeInteger(expectedRevision)){
+  siteNotice('Rechargez la liste des pages avant de les déplacer.');return;
+ }
+ sharedMovePending=true;render();
+ serverMessage('Enregistrement de l’ordre des pages…');
+ try{
+  const response=await fetch(SERVER_ENDPOINT,{method:'POST',cache:'no-store',
+   headers:{'content-type':'application/json'},body:JSON.stringify({
+    action:'move-shared-page',expectedRevision,pageId:p.id,neighborId:neighbor.id,direction:dir})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(result.error||'Le serveur n’a pas confirmé le déplacement.');
+  if(result.ok!==true||result.revision!==expectedRevision+1||result.pageId!==p.id||
+     result.neighborId!==neighbor.id||result.direction!==dir)
+   throw Error('Rechargez la liste pour vérifier le nouvel ordre.');
+  // Rebase just these two positions, not another tab's edits or page settings.
+  const reorder=pages=>{
+   const a=pages.findIndex(q=>q.id===p.id),b=pages.findIndex(q=>q.id===neighbor.id);
+   if(a<0||b<0||Math.sign(b-a)!==dir)return;
+   [pages[a],pages[b]]=[pages[b],pages[a]];
+  };
+  reorder(db.pages);
+  // Undo reverts content edits, never a confirmed navigation command.
+  const rebaseHistory=snapshot=>{
+   if(!snapshot)return snapshot;
+   const previous=JSON.parse(snapshot);reorder(previous.pages);
+   return JSON.stringify(previous);
+  };
+  undoStack=undoStack.map(rebaseHistory);undoAnchor=rebaseHistory(undoAnchor);
+  if(blockEditSession)blockEditSession.snapshot=rebaseHistory(blockEditSession.snapshot);
+  if(serverRevision===expectedRevision){
+   serverRevision=result.revision;db._serverRevision=result.revision;
+  }
+  if(serverBaseRevision===expectedRevision&&serverBaseShared){
+   reorder(serverBaseShared.pages);serverBaseRevision=result.revision;
+   rememberServerBase(result.revision,serverBaseRecord,serverBaseShared,serverBasePlans,serverBaseLocalization);
+  }
+  if(!dirty&&!privateEdit){
+   try{localStorage.setItem(KEY,JSON.stringify(db));saveShared()}catch{}
+  }
+  serverMessage('✓ Ordre des pages enregistré.');
+ }catch(error){
+  siteNotice('Déplacement non confirmé. '+(error.message||'Réessayez.'));
+ }finally{sharedMovePending=false;render()}
 }
 // The homepage is always Accueil général: it is no longer user-reassignable.
 
@@ -2960,7 +3011,7 @@ async function changePageMenuLabel(p){
  }catch(error){siteNotice('Nom du menu conservé en brouillon : '+(error.message||error));render()}
 }
 async function moveCelebrationPage(pageId,neighborId,direction){
- if(privateBusy||!privateCatalogue)return;
+ if(privateBusy||sharedMovePending||!privateCatalogue)return;
  if(dirty||db._serverPending||serverSaving){
   siteNotice('Enregistrez d’abord les modifications en cours.');
   return;
@@ -3287,8 +3338,8 @@ function pageWorkspace(group,mount=w){
     summary.setAttribute('aria-label','Options de la page '+q.name);
     summary.title='Options';options.append(summary);
     const commands=n('div','page-options-menu');
-    const up=b('Monter',()=>moveGeneralPage(q,-1),'sm');up.disabled=editorPageModel.groupPages(db.pages,group)[0]===q;
-    const down=b('Descendre',()=>moveGeneralPage(q,1),'sm');down.disabled=editorPageModel.groupPages(db.pages,group).at(-1)===q;
+    const up=b('Monter',()=>moveGeneralPage(q,-1),'sm');up.disabled=sharedMovePending||listed[0]===q;
+    const down=b('Descendre',()=>moveGeneralPage(q,1),'sm');down.disabled=sharedMovePending||listed.at(-1)===q;
     commands.append(up,down);
     if(/^neutral-[0-9a-f-]{30,45}$/.test(q.id)){
      const remove=b('Supprimer la page',()=>removeCustomPage(q),'sm');

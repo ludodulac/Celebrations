@@ -1,3 +1,4 @@
+import {adjacentSharedPageOrder} from './app/domain/shared-page-order.mjs';
 // Isolated staging server drafts: no publication, no historical D1 writes.
 // Authenticated JSON snapshots are persisted in the staging-only R2 bucket.
 import {legacyEditorView,mergeLegacyRecord,managedPageId} from './app/security/private-editor-boundary.mjs';
@@ -151,6 +152,26 @@ export async function handleServerDraft(request,env){
   const raw=await request.text();
   if(raw.length>MAX_BODY)return error('Brouillon trop volumineux',413);
   let body;try{body=JSON.parse(raw)}catch{return error('JSON invalide',400)}
+  if(body?.action==='move-shared-page'){
+   if(!open||!isWritableEditorHost(url.hostname,env))return error('Introuvable',404);
+   const idOk=id=>typeof id==='string'&&/^neutral-(?:accueil-general|[0-9a-f-]{30,45})$/.test(id);
+   if(!object(body)||Object.keys(body).some(k=>!['action','expectedRevision','pageId','neighborId','direction'].includes(k))||
+    !Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0||
+    !idOk(body.pageId)||!idOk(body.neighborId)||![-1,1].includes(body.direction))
+    return error('Déplacement invalide',400);
+   const current=await stored(draftBucket),state=current.state;
+   const stale=()=>error('La liste a changé. Rechargez l’administration avant de réessayer.',409);
+   if(!expectedRevisionMatches(body.expectedRevision,state.version))return stale();
+   const pages=state.shared?.pages?.filter(page=>!managedPageId(state,'',page.id));
+   const move=adjacentSharedPageOrder(pages,state.sharedPageOrder,body.pageId,body.neighborId,body.direction);
+   if(!move)return stale();
+   const updatedAt=new Date().toISOString(),version=state.version+1;
+   const next={...state,version,updatedAt,sharedPageOrder:{...state.sharedPageOrder,[move.group]:move.ordered}};
+   const serialized=JSON.stringify(next);
+   if(serialized.length>EDITOR_SNAPSHOT_LIMIT)return error('Capacité de brouillon dépassée',413);
+   if(!await putEditorSnapshot(draftBucket,current.etag,serialized))return stale();
+   return json({ok:true,revision:version,pageId:body.pageId,neighborId:body.neighborId,direction:body.direction});
+  }
   if(!object(body)||!goodId(body.celebration)||!goodPlans(body.plans)||!goodShared(body.shared)||
    !Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0)return error('Données de sauvegarde invalides',400);
   let record=sanitizeRecord(body.record,body.celebration);

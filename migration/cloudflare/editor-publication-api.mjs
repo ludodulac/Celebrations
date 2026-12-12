@@ -1,3 +1,4 @@
+import {projectSharedPageOrder} from './app/domain/shared-page-order.mjs';
 import {validHomeEntryButton,normalizeHomeEntryButton} from './app/domain/editor-home-entry-button.mjs';
 // Separate published website from the admin draft. Do not modify original
 // MEDIA_BUCKET or historic URLs. Both snapshots live in the existing editor R2.
@@ -206,7 +207,7 @@ export function publicSnapshot(state,celebration){
  const record=celebrationVisible&&original?{
   pages:orderCelebrationPages(projectPublicPages(original.pages,privateIds),published.celebrationPageOrder?.[celebration])
  }:null;
- const pages=projectPublicPages(published.shared?.pages,privateIds);
+ const pages=projectSharedPageOrder(projectPublicPages(published.shared?.pages,privateIds),state.sharedPageOrder);
  const homeId=pages.some(p=>p.id===published.shared?.homeId)
   ?published.shared.homeId:(pages[0]?.id||'neutral-accueil-general');
  const shared={homeId,pages};

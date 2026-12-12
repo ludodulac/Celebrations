@@ -27,7 +27,7 @@ test('public status and unsaved content are independent',()=>{
   {kind:'page',pageId:'preparation-101',visibility:'hidden'});
 });
 test('one content save command is bound to both visible buttons',()=>{
- assert.match(client,/function saveCurrentContent\(\)\{if\(privateEdit\)\{void savePrivatePage\(\);return\}if\(IS_STAGE\)\{save\(\);void serverSave\(\)\}else save\(true\)\}/);
+ assert.match(client,/function saveCurrentContent\(\)\{if\(sharedMovePending\)\{[^}]+\}if\(privateEdit\)\{void savePrivatePage\(\);return\}if\(IS_STAGE\)\{save\(\);void serverSave\(\)\}else save\(true\)\}/);
  assert.match(client,/el\('save-btn'\)\.onclick=saveCurrentContent/);
  assert.match(client,/b\('Enregistrer',saveCurrentContent,'sm m022-save'\)/);
  assert.match(client,/function syncSecondarySave\(\)/);
