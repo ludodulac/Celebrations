@@ -294,7 +294,8 @@ body.is-splash-home .site-menu-bar.has-nav-title{min-height:76px!important}
 }
 @media(max-width:700px){
  body.is-splash-home{
-  display:grid!important;height:100svh;grid-template-rows:auto minmax(0,1fr);overflow:visible
+  /* Do not inherit the global 100vh floor on browsers with visible toolbars. */
+  display:grid!important;height:100svh;min-height:0;grid-template-rows:auto minmax(0,1fr);overflow:visible
  }
  body.is-splash-home .site-menu-bar.has-nav-title{min-height:62px!important}
  body.is-splash-home #stage-main{height:100%}

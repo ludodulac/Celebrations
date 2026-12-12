@@ -29,6 +29,13 @@ const browser=await chromium.launch({headless:true,args:['--no-sandbox'],
  ...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
  for(const [width,height] of [[1440,676],[1440,900],[1366,768],[1024,600],[390,844],[393,700],[320,568]]){
+  // Mobile device emulation makes vh and svh equal. Recreate the extra
+  // height reported by vh when both bars of the user's browser are present.
+  const toolbarDelta=width<=700&&height<=700?(width===393?106:83):0;
+  const visitorWithBars=toolbarDelta?visitorHtml.replace(
+   'body{min-height:100vh;display:flex;flex-direction:column}',
+   'body{min-height:calc(100vh + '+toolbarDelta+'px);display:flex;flex-direction:column}'):visitorHtml;
+  if(toolbarDelta)assert.notEqual(visitorWithBars,visitorHtml,'Large vh must be simulated');
   const page=await browser.newPage({viewport:{width,height},isMobile:width<500,hasTouch:width<500});
   page.setDefaultTimeout(7500);
   const errors=[];const mutations=[];
@@ -37,7 +44,7 @@ try{
    const req=route.request(),url=new URL(req.url());
    if(url.origin!==origin)return route.abort();
    if(url.pathname==='/admin')return route.fulfill({contentType:'text/html',body:adminHtml});
-   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:visitorHtml});
+   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:visitorWithBars});
    if(url.pathname==='/api/editor-publication'||url.pathname==='/api/editor-open-draft'){
     if(req.method()!=='GET'){mutations.push(url.pathname);return route.fulfill({status:405,json:{ok:false}});}
     return route.fulfill({json:snapshot});
@@ -46,8 +53,8 @@ try{
    if(url.pathname==='/api/admin/editor-session')return route.fulfill({status:401,json:{ok:false}});
    if(url.pathname==='/api/editor-media')return route.fulfill({json:{ok:true,items:[]}});
    if(url.pathname.startsWith('/media/')){
-    const tall=url.pathname===covers.desktopImage;
-    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="'+(tall?160:90)+'"><rect width="100%" height="100%" fill="green"/></svg>'});
+    const desktopAsset=url.pathname===covers.desktopImage;
+    return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+(desktopAsset?160:675)+'" height="'+(desktopAsset?160:1200)+'"><rect width="100%" height="100%" fill="green"/></svg>'});
    }
    return route.fulfill({status:404,body:'test'});
   });
@@ -101,7 +108,8 @@ try{
   }else{
    assert.equal(geometry.fit,'contain');
    assert.equal(geometry.position,'50% 50%');
-   assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,'Cover fits available phone viewport');
+   assert.ok(Math.abs(geometry.bottom-geometry.viewport)<2,
+    'Cover fits available phone viewport: bottom '+geometry.bottom+' vs viewport '+geometry.viewport);
    assert.ok(geometry.imageHeight<=geometry.height+.1&&geometry.imageWidth<=geometry.width+.1,
     'No pixels are cropped on a phone');
   }
@@ -114,7 +122,7 @@ try{
   assert.equal(await page.locator('#stage-main img[alt="Illustration éditoriale"]').count(),1);
   assert.deepEqual(mutations,[]);
   assert.deepEqual(errors,[]);
-  console.log('HOME_COVER_CONTROLS_PASS '+width);
+  console.log('HOME_COVER_CONTROLS_PASS '+width+(toolbarDelta?' with toolbar delta '+toolbarDelta:''));
   await page.close();
  }
 }finally{await browser.close();}
