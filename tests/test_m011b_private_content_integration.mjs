@@ -555,3 +555,19 @@ test('links to reserved pages are included only after the server authorizes thei
   assert.deepEqual((await deniedLink.json()).blocks,[]);
  }finally{f.close()}
 });
+
+test('private rich text keeps authored heading levels and inline formatting for an authorized member only',async()=>{
+ const f=await setup();
+ try{
+  const blocks=f.state.published.drafts['41'].pages[0].blocks;
+  const rich='<h3 style="text-align: right;"><span style="font-size: 24px; color: #155739;"><strong><em><u>FORMAT_PRIVÉ</u></em></strong></span></h3><p>Deux  espaces<br><br>Une ligne</p>';
+  blocks[0]={id:1,kind:'heading',headingLevel:'h3',size:24,rich,text:'FORMAT_PRIVÉ'};
+  const denied=await readPage(f,ROOT,req(null));
+  assert.equal(denied.status,404);
+  assert.doesNotMatch(await denied.text(),/FORMAT_PRIVÉ/);
+  f.approve();
+  const allowed=await readPage(f);
+  assert.equal(allowed.status,200);
+  assert.deepEqual((await allowed.json()).blocks[0],blocks[0]);
+ }finally{f.close()}
+});

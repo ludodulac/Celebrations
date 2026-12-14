@@ -64,6 +64,8 @@ function projectBlock(block,blockedIds,depth=0,context={}){
  for(const field of BLOCK_FIELDS)
   if(own(block,field)&&['string','number','boolean'].includes(typeof block[field]))
    result[field]=block[field];
+ if(block.kind==='heading'&&['h1','h2','h3'].includes(block.headingLevel))
+  result.headingLevel=block.headingLevel;
  if(block.kind==='button'&&block.download===true&&
     typeof block.downloadName==='string'&&block.downloadName.length<=120&&
     !/[\\/\u0000-\u001f\u007f]/.test(block.downloadName))

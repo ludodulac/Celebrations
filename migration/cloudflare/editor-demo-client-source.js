@@ -1,4 +1,4 @@
-const modalStyle=document.createElement('style');modalStyle.nonce=document.querySelector('script[nonce]')?.nonce||'';modalStyle.textContent=M012B.css;document.head.append(modalStyle);
+const modalStyle=document.createElement('style');modalStyle.nonce=document.querySelector('script[nonce]')?.nonce||'';modalStyle.textContent=M012B.css+'.ed p,.ed h1,.ed h2,.ed h3{margin:0;line-height:inherit}.ed p{font-size:16px;font-weight:400}.ed[data-rich-bold] p{font-weight:700}.ed h1{font-size:32px}.ed h2{font-size:24px}.ed h3{font-size:20px}.ed h1,.ed h2,.ed h3{font-weight:700}.formatbar .format-button[aria-pressed=true],.format-menu-popup button[aria-pressed=true]{background:#dbeafe!important;color:#163e73!important;box-shadow:inset 0 0 0 1px #467ab4}.formatbar [aria-pressed=mixed],.formatbar [data-state=mixed]{outline:1px dashed #467ab4;outline-offset:-2px}';document.head.append(modalStyle);
 const siteDialog=options=>M012B.dialog(document,options);
 const siteConfirm=message=>siteDialog({message}).then(Boolean);
 const sitePrompt=(message,value='')=>siteDialog({title:message,fields:[{name:'value',label:'',value,required:true}]}).then(r=>r?.value??null);
@@ -989,80 +989,8 @@ const BLOCK_SIZES=[14,16,18,20,24,28,32,40],ALIGNMENTS=['left','center','right']
 function uniqueBlockId(){return 'block-'+crypto.randomUUID()}
 const editorBlockModel=createBlockModel();
 const editorBlockCommands=createEditorBlockCommands({model:editorBlockModel});
-// Keep only bold, italic and strictly validated inline colours in saved drafts.
-function inlineColor(value){
- const v=String(value||'').trim().toLowerCase();
- if(/^#[0-9a-f]{6}$/.test(v))return v;
- const match=v.match(/^rgb\(([^)]+)\)$/);
- if(!match)return '';
- const values=match[1].split(/[\s,]+/).filter(Boolean);
- if(values.length!==3||values.some(n=>!/^\d{1,3}$/.test(n)||Number(n)>255))return '';
- return '#'+values.map(n=>Number(n).toString(16).padStart(2,'0')).join('');
-}
-function pastedFontSize(node){
- const tag=node.tagName.toLowerCase();
- if(/^h[1-6]$/.test(tag))return [32,28,24,20,18,16][Number(tag[1])-1];
- const style=node.getAttribute('style')||'';
- const match=style.match(/(?:^|;)\s*font-size\s*:\s*(\d+(?:\.\d+)?)(px|pt|em|rem)(?:\s*;|$)/i);
- if(!match)return null;
- const n=Number(match[1]),unit=match[2].toLowerCase();
- const px=unit==='pt'?n*4/3:unit==='em'||unit==='rem'?n*16:n;
- return BLOCK_SIZES.reduce((best,size)=>Math.abs(size-px)<Math.abs(best-px)?size:best,16);
-}
-function htmlSafe(source){
- const temp=document.createElement('div');
- const raw=document.createElement('template');raw.innerHTML=String(source||'').slice(0,18000);
- let count=0;
- function copy(from,to){
-  if(count++>15000)return;
-  for(const node of from.childNodes){
-   if(node.nodeType===3){to.append(document.createTextNode(node.textContent||''));continue}
-   if(node.nodeType!==1)continue;
-   const tag=node.tagName.toLowerCase();
-   if(['script','style','iframe','svg','object','template'].includes(tag))continue;
-   if(tag==='br'){to.append(document.createElement('br'));continue}
-   if(['strong','b','em','i','u'].includes(tag)){
-    const child=document.createElement(['strong','b'].includes(tag)?'strong':tag==='u'?'u':'em');
-    copy(node,child);to.append(child);continue;
-   }
-   if(['div','p','h1','h2','h3','h4','h5','h6'].includes(tag)&&to.childNodes.length)to.append(document.createElement('br'));
-   const raw=node.getAttribute('style')||'';
-   const specified=raw.match(/(?:^|;)\s*color\s*:\s*([^;]+)(?:;|$)/i);
-   const colour=inlineColor(tag==='font'?node.getAttribute('color')||node.style.color:(specified?.[1]||node.style.color));
-   const size=pastedFontSize(node);
-   const underline=/(?:^|;)\s*text-decoration(?:-line)?\s*:\s*underline(?:\s*;|$)/i.test(raw);
-   const weight=/(?:^|;)\s*font-weight\s*:\s*(?:bold|[6-9]00)(?:\s*;|$)/i.test(raw);
-   const italic=/(?:^|;)\s*font-style\s*:\s*italic(?:\s*;|$)/i.test(raw);
-   const align=ALIGNMENTS.includes(node.style.textAlign)?node.style.textAlign:'';
-   const aligned=align&&node.style.display==='inline-block'&&node.style.width==='100%';
-   const wrap=colour||size||weight||italic||underline||aligned;
-   let target=to;
-   if(wrap){const span=document.createElement('span');if(colour)span.style.color=colour;if(size)span.style.fontSize=size+'px';if(aligned){span.style.display='inline-block';span.style.width='100%';span.style.textAlign=align}to.append(span);target=span}
-   if(weight){const strong=document.createElement('strong');target.append(strong);target=strong}
-   if(italic){const em=document.createElement('em');target.append(em);target=em}
-   if(underline){const u=document.createElement('u');target.append(u);target=u}
-   copy(node,target);
-  }
- }
- copy(raw.content,temp);return temp.innerHTML;
-}
-// CSP-safe: restore only checked colours via DOM style properties after HTML parsing.
-function restoreInlineColours(z){
- for(const span of z.querySelectorAll('span[style]')){
-  const raw=span.getAttribute('style')||'';
-  const m=raw.match(/(?:^|;)\s*color\s*:\s*([^;]+)(?:;|$)/i);
-  const value=inlineColor(m?.[1]);
-  const sizeMatch=raw.match(/(?:^|;)\s*font-size\s*:\s*(14|16|18|20|24|28|32|40)px(?:\s*;|$)/i);
-  const align=ALIGNMENTS.includes(span.style.textAlign)?span.style.textAlign:'';
-  const aligned=align&&span.style.display==='inline-block'&&span.style.width==='100%';
-  span.removeAttribute('style');
-  if(value)span.style.color=value;
-  if(aligned){span.style.display='inline-block';span.style.width='100%';span.style.textAlign=align}
-  if(sizeMatch)span.style.fontSize=sizeMatch[1]+'px';
- }
-}
 function saveRich(x,z){if(x.kind==='button'){x.text=z.innerText.slice(0,IS_STAGE?50000:5000)}else{
- const safe=htmlSafe(z.innerHTML).slice(0,18000);x.rich=safe;x.text=z.innerText.slice(0,5000)}
+ const safe=htmlSafe(z.innerHTML);x.rich=safe.slice(0,18000);x.text=z.innerText.slice(0,5000)}
  mark();
 }
 function sizeOf(x){return BLOCK_SIZES.includes(Number(x.size))?Number(x.size):(x.kind==='heading'?28:16)}
@@ -1083,149 +1011,172 @@ function duplicateBlock(x,p,items=p.blocks){
  selectedBlockId=String(copy.id);
  mark();render();
 }
-// Keep the user's selection when a button or the native mobile colour picker takes focus.
-let rememberedSelection=null;
-function rangeInEditor(z){
- const sel=window.getSelection();
- if(sel&&sel.rangeCount&&!sel.isCollapsed&&z.contains(sel.anchorNode)&&z.contains(sel.focusNode))
-  return sel.getRangeAt(0).cloneRange();
- if(rememberedSelection?.host===z&&z.isConnected&&!rememberedSelection.range.collapsed&&z.contains(rememberedSelection.range.startContainer)&&z.contains(rememberedSelection.range.endContainer))
-  return rememberedSelection.range.cloneRange();
- return null;
+const richEditor=createRichTextEditor({document,window,sizes:BLOCK_SIZES,alignments:ALIGNMENTS,readDeclarations:readRichDeclarations});
+const htmlSafe=(source,paste=false)=>richEditor.html(source,paste);
+const formatControllers=new Map();
+function selectedRichRange(host){
+ const selection=window.getSelection();
+ if(!selection?.rangeCount||selection.isCollapsed)return null;
+ const range=selection.getRangeAt(0);
+ return richEditor.rangeIn(host,range)?range.cloneRange():null;
 }
-document.addEventListener('selectionchange',()=>{
- const sel=window.getSelection();
- if(!sel||!sel.rangeCount)return;
- if(!sel.isCollapsed){
-  const a=sel.anchorNode?.nodeType===1?sel.anchorNode:sel.anchorNode?.parentElement;
-  const z=a?.closest?.('.ed[contenteditable="true"]');
-  if(z&&z.contains(sel.focusNode))rememberedSelection={host:z,range:sel.getRangeAt(0).cloneRange()};
+function forRichToolbar(callback){
+ for(const [host,controller] of formatControllers){
+  if(!host.isConnected){controller.destroy();formatControllers.delete(host)}
+  else callback(controller,host);
  }
+}
+document.addEventListener('selectionchange',()=>forRichToolbar((c,host)=>c.selection(selectedRichRange(host))));
+document.addEventListener('pointerdown',event=>forRichToolbar((c,host)=>{
+ if(host.contains(event.target))c.release();
+ else if(!c.owns(event.target))c.dismiss();
+}),true);
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape')forRichToolbar(c=>c.dismiss());
 });
-function editorFormatToolbar(x,z,box){
- const bar=n('div','formatbar');
- const popups=new Set();
+new MutationObserver(()=>forRichToolbar(()=>{})).observe(document.body,{childList:true,subtree:true});
+
+function editorFormatToolbar(x,z,box,legacyType='p'){
+ const bar=n('div','formatbar'),popups=new Set(),controls=[];
+ const options={legacyType,baseBold:x.bold===true};
+ let pinned=null,current=null,activePopup=null,colourOpen=false;
+ const updateSelector=(select,value)=>{
+  const match=Array.from(select.options).find(o=>o.value===String(value));
+  select.value=match?.value||'';
+  select.trigger.dataset.state=value==='mixed'?'mixed':'';
+  select.trigger.textContent=match?.text||(value==='mixed'?'Mixte':typeof value==='number'?value+' px':'Choisir');
+ };
+ bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Mise en forme du texte');
  bar.style.cssText='display:none;position:fixed;z-index:99999;max-width:calc(100vw - 20px);overflow-x:auto;white-space:nowrap;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 6px 24px #0003';
- let controlActive=false;
- // Keep the selection tools at the top of the viewport, away from the selected text.
- // Positioning is independent of the selection rectangle on mobile and desktop.
- const show=()=>{if(controlActive||bar.contains(document.activeElement))return;const sel=window.getSelection();const active=sel&&sel.rangeCount&&!sel.isCollapsed&&z.contains(sel.anchorNode)&&z.contains(sel.focusNode);if(!active){bar.style.display='none';return}
+ const valid=range=>richEditor.rangeIn(z,range)&&!range.collapsed;
+ const range=()=>valid(pinned)?pinned.cloneRange():selectedRichRange(z);
+ const position=()=>{
   bar.style.display='flex';bar.style.gap='5px';bar.style.right='auto';
   bar.style.width='max-content';bar.style.maxWidth='calc(100vw - 16px)';
-  const canvas=document.querySelector('.stage-editor .canvas');
-  const canvasRect=canvas?.getBoundingClientRect();
-  const center=canvasRect?(canvasRect.left+canvasRect.right)/2:window.innerWidth/2;
+  const rect=document.querySelector('.stage-editor .canvas')?.getBoundingClientRect();
+  const center=rect?(rect.left+rect.right)/2:window.innerWidth/2;
   bar.style.left=Math.max(8,Math.min(center-bar.offsetWidth/2,window.innerWidth-bar.offsetWidth-8))+'px';
-  const header=document.querySelector('.stage-editor .topbar');
-  const headerRect=header?.getBoundingClientRect();
-  const top=headerRect&&headerRect.bottom>0&&headerRect.bottom<window.innerHeight*0.4
-   ?Math.max(8,Math.round(headerRect.bottom)+6):8;
+  const header=document.querySelector('.stage-editor .topbar')?.getBoundingClientRect();
+  const top=header&&header.bottom>0&&header.bottom<window.innerHeight*0.4?Math.max(8,Math.round(header.bottom)+6):8;
   bar.style.top=Math.min(top,Math.max(8,window.innerHeight-bar.offsetHeight-8))+'px';
  };
- z.addEventListener('mouseup',()=>setTimeout(show,0));
- z.addEventListener('keyup',()=>setTimeout(show,0));
- z.addEventListener('touchend',()=>setTimeout(show,180));
- // Keep controls outside the editable block's pointer/selection handlers and stacking contexts.
- document.body.append(bar);
- const onSelection=()=>{if(controlActive)return;if(!z.isConnected){bar.remove();for(const popup of popups)popup.remove();popups.clear();document.removeEventListener('selectionchange',onSelection);return}setTimeout(show,0)};
- document.addEventListener('selectionchange',onSelection);
- bar.addEventListener('pointerdown',e=>{e.stopPropagation();const range=rangeInEditor(z);if(range)rememberedSelection={host:z,range:range.cloneRange()}});
- bar.addEventListener('click',e=>e.stopPropagation());
- // Native select and color popups must keep their focus and selection; do not
- // reposition or hide the toolbar while a control is being opened.
- bar.addEventListener('pointerdown',e=>{if(e.target.closest('select,input[type="color"]'))controlActive=true});
- bar.addEventListener('focusin',e=>{if(e.target.matches('select,input[type="color"]'))controlActive=true});
- bar.addEventListener('focusout',()=>{setTimeout(()=>{if(!bar.contains(document.activeElement)){controlActive=false;show()}},120)});
- for(const eventName of ['change','input'])bar.addEventListener(eventName,e=>{if(e.target.matches('select,input[type="color"]'))setTimeout(()=>{controlActive=false;show()},180)});
- const menu=(select)=>{
+ const closeMenu=()=>{
+  if(!activePopup)return;
+  activePopup.popup.style.display='none';
+  activePopup.trigger.setAttribute('aria-expanded','false');
+  activePopup=null;
+ };
+ const release=()=>{pinned=null;colourOpen=false;closeMenu()};
+ const dismiss=()=>{release();bar.style.display='none'};
+ const show=target=>{
+  current=valid(target)?richEditor.analyse(z,target,options)?.values:null;
+  if(!current){if(!activePopup&&!colourOpen)bar.style.display='none';return}
+  for(const refresh of controls)refresh(current);
+  if(!activePopup&&!colourOpen)position();
+ };
+ const preserve=()=>{
+  const selected=selectedRichRange(z);
+  if(selected)pinned=selected;
+  return valid(pinned);
+ };
+ function apply(property,value,{keepFocus=false}={}){
+  const selection=range();if(!valid(selection))return;
+  const next=richEditor.apply(z,selection,property,value,options);if(!next)return;
+  pinned=next;
+  if(!keepFocus){
+   z.focus({preventScroll:true});
+   const sel=window.getSelection();sel.removeAllRanges();sel.addRange(next.cloneRange());
+   pinned=null;
+  }
+  saveRich(x,z);show(next);
+ }
+ function selector(label,entries,property,convert=String){
   const holder=n('div','format-menu-holder');holder.style.cssText='position:relative;display:inline-flex;flex-shrink:0';
-  const trigger=n('button','sm format-button',select.options[select.selectedIndex]?.text||'Choisir');trigger.type='button';
-  trigger.setAttribute('aria-label',select.getAttribute('aria-label')||'Choisir');
+  const select=n('select','format-select');
+  for(const [value,name] of entries){const opt=n('option','',name);opt.value=value;select.append(opt)}
+  const trigger=n('button','sm format-button','Choisir');trigger.type='button';
+  select.trigger=trigger;
+  trigger.setAttribute('aria-label',label);
+  trigger.setAttribute('aria-expanded','false');
   const popup=n('div','format-menu-popup');popup.style.cssText='display:none;position:fixed;z-index:100001;min-width:130px;max-height:55vh;overflow-y:auto;background:white;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px #0004;padding:4px';
-  document.body.append(popup);popups.add(popup);
-  const close=()=>{popup.style.display='none';controlActive=false};
-  trigger.onclick=e=>{e.preventDefault();e.stopPropagation();controlActive=true;
-   if(popup.style.display==='block'){close();return}
+  popups.add(popup);document.body.append(popup);
+  trigger.addEventListener('pointerdown',preserve);
+  trigger.addEventListener('mousedown',e=>e.preventDefault());
+  trigger.onclick=e=>{
+   e.preventDefault();e.stopPropagation();
+   if(activePopup?.popup===popup){closeMenu();pinned=null;show(selectedRichRange(z));return}
+   if(!preserve())return;
+   closeMenu();
+   activePopup={popup,trigger};
    popup.replaceChildren();
-   for(const opt of select.options){const item=n('button','',opt.text);item.type='button';item.style.cssText='display:block;width:100%;padding:9px;text-align:left;background:white;border:0;color:#222';
-    item.onclick=ev=>{ev.preventDefault();ev.stopPropagation();select.value=opt.value;trigger.textContent=opt.text;select.dispatchEvent(new Event('change',{bubbles:false}));close()};popup.append(item)}
-   const rect=trigger.getBoundingClientRect();popup.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-155))+'px';popup.style.top=Math.min(window.innerHeight-150,rect.bottom+4)+'px';popup.style.display='block';
+   for(const opt of select.options){
+    const item=n('button','',opt.text);item.type='button';
+    item.style.cssText='display:block;width:100%;padding:9px;text-align:left;background:white;border:0;color:#222';
+    item.setAttribute('aria-pressed',String(String(current?.[property])===opt.value));
+    item.addEventListener('mousedown',event=>event.preventDefault());
+    item.onclick=event=>{event.preventDefault();event.stopPropagation();closeMenu();apply(property,convert(opt.value))};
+    popup.append(item);
+   }
+   const rect=trigger.getBoundingClientRect();
+   popup.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-155))+'px';
+   popup.style.top=Math.min(window.innerHeight-150,rect.bottom+4)+'px';
+   popup.style.display='block';trigger.setAttribute('aria-expanded','true');
   };
-  holder.append(trigger);return holder;
- };
- const make=(label,title,fn)=>{
-  const bt=b(label,fn,'sm format-button');bt.title=title;bt.setAttribute('aria-label',title);
-  bt.addEventListener('mousedown',e=>e.preventDefault());
-  bar.append(bt);return bt
- };
- function format(command,prop){
-  const range=rangeInEditor(z);
-  if(!range||range.collapsed)return;
-  z.focus({preventScroll:true});
-  const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-  // Native editing commands handle mixed/nested formatting and toggling,
-  // unlike extractContents() which repeatedly nests conflicting wrappers.
-  document.execCommand(command,false,null);
-  const updated=window.getSelection();
-  if(updated?.rangeCount&&!updated.isCollapsed)rememberedSelection={host:z,range:updated.getRangeAt(0).cloneRange()};
-  saveRich(x,z);
+  controls.push(values=>updateSelector(select,values[property]));
+  holder.append(trigger);bar.append(holder);
  }
- make('G','Gras (sélection ou bloc)',()=>format('bold','bold'));
- make('I','Italique (sélection ou bloc)',()=>format('italic','italic'));
- make('S̲','Souligner la sélection',()=>format('underline','underline'));
- if(x.kind==='text'||x.kind==='heading'){
-  const levels=n('select','format-select');levels.setAttribute('aria-label','Style du paragraphe');levels.title='Transformer le bloc en titre ou texte normal';
-  for(const [value,name] of [['p','Texte normal'],['h1','Titre 1 (H1)'],['h2','Titre 2 (H2)'],['h3','Titre 3 (H3)']]){
-   const option=n('option','',name);option.value=value;
-   if(value===(x.kind==='heading'?(x.headingLevel||'h2'):'p'))option.selected=true;
-   levels.append(option);
-  }
-  levels.onchange=()=>{
-   const range=rangeInEditor(z);
-   if(!range||range.collapsed)return;
-   const value=levels.value;
-   const span=document.createElement('span');
-   span.style.fontSize=(value==='h1'?32:value==='h2'?24:value==='h3'?20:16)+'px';
-   if(value!=='p')span.style.fontWeight='700';
-   span.append(range.extractContents());range.insertNode(span);
-   const selected=document.createRange();selected.selectNodeContents(span);
-   rememberedSelection={host:z,range:selected};saveRich(x,z);
-   show();
-  };
-  bar.append(menu(levels));
+ function toggle(label,title,property){
+  const button=n('button','sm format-button',label);button.type='button';button.title=title;button.setAttribute('aria-label',title);
+  button.addEventListener('pointerdown',preserve);
+  button.addEventListener('mousedown',event=>event.preventDefault());
+  button.onclick=()=>{const sel=range();if(valid(sel))apply(property,richEditor.analyse(z,sel,options).values[property]!==true)};
+  controls.push(values=>button.setAttribute('aria-pressed',String(values[property]??false)));
+  bar.append(button);
  }
- const sizes=n('select','format-select');sizes.setAttribute('aria-label','Taille du texte');sizes.title='Taille du paragraphe entier';
- for(const num of BLOCK_SIZES){const opt=n('option','',num+' px');opt.value=String(num);if(num===(Number.parseInt(z.style.fontSize,10)||sizeOf(x)))opt.selected=true;sizes.append(opt)}
- sizes.onchange=()=>{const range=rangeInEditor(z);if(!range||range.collapsed)return;const span=document.createElement('span');span.style.fontSize=sizes.value+'px';span.append(range.extractContents());range.insertNode(span);rememberedSelection={host:z,range:(()=>{const r=document.createRange();r.selectNodeContents(span);return r})()};saveRich(x,z)};bar.append(menu(sizes));
- const label=n('label','color-picker');label.title='Couleur de la sélection ou de tout le paragraphe';label.append(n('span','','Couleur '));
- const color=n('input');color.type='color';color.setAttribute('aria-label','Couleur du texte');color.value=validColor(x.color)?x.color:'#323744';
- let colourRange=null,colourSpan=null;
- const capture=()=>{colourRange=rangeInEditor(z);colourSpan=null};
- color.addEventListener('pointerdown',capture);
- color.addEventListener('focus',()=>{if(!colourRange)capture()});
- color.oninput=()=>{
-  if(colourSpan&&z.contains(colourSpan)){colourSpan.style.color=color.value;saveRich(x,z);return}
-  const range=colourRange||rangeInEditor(z);
-  if(range&&!range.collapsed&&z.contains(range.commonAncestorContainer)){
-   const span=document.createElement('span');span.style.color=color.value;
-   span.append(range.extractContents());range.insertNode(span);
-   colourSpan=span;
-   const selected=document.createRange();selected.selectNodeContents(span);
-   rememberedSelection={host:z,range:selected};
-   saveRich(x,z);
+ toggle('G','Gras (sélection ou bloc)','bold');
+ toggle('I','Italique (sélection ou bloc)','italic');
+ toggle('S̲','Souligner la sélection','underline');
+ if(x.kind==='text'||x.kind==='heading')
+  selector('Style du paragraphe',[['p','Texte normal'],['h1','Titre 1 (H1)'],['h2','Titre 2 (H2)'],['h3','Titre 3 (H3)']],'type');
+ selector('Taille du texte',BLOCK_SIZES.map(num=>[String(num),num+' px']),'size',Number);
+ const label=n('label','color-picker'),colourLabel=n('span','','Couleur ');
+ const color=n('input');color.type='color';color.setAttribute('aria-label','Couleur du texte');
+ const openColour=()=>{if(preserve()){closeMenu();colourOpen=true}};
+ color.addEventListener('pointerdown',openColour);
+ color.addEventListener('focus',openColour);
+ const finishColour=()=>{
+  if(!colourOpen)return;
+  const saved=range();colourOpen=false;
+  if(valid(saved)){
+   z.focus({preventScroll:true});
+   const sel=window.getSelection();sel.removeAllRanges();sel.addRange(saved);
   }
+  pinned=null;show(selectedRichRange(z));
  };
- color.addEventListener('change',()=>{colourRange=null;colourSpan=null});
- label.append(color);bar.append(label);
- const align=n('select','format-select');align.setAttribute('aria-label','Alignement');
- for(const [value,name] of [['left','Gauche'],['center','Centré'],['right','Droite']]){const opt=n('option','',name);opt.value=value;if((x.align||'left')===value)opt.selected=true;align.append(opt)}
- align.onchange=()=>{
-  const range=rangeInEditor(z);if(!range||range.collapsed)return;
-  const wrapper=document.createElement('span');wrapper.style.display='inline-block';wrapper.style.width='100%';wrapper.style.textAlign=align.value;
-  wrapper.append(range.extractContents());range.insertNode(wrapper);
-  const selected=document.createRange();selected.selectNodeContents(wrapper);
-  rememberedSelection={host:z,range:selected};saveRich(x,z);
- };bar.append(menu(align));
+ color.addEventListener('input',()=>{if(colourOpen)apply('color',color.value,{keepFocus:true})});
+ color.addEventListener('change',()=>{if(colourOpen)apply('color',color.value,{keepFocus:true});finishColour()});
+ color.addEventListener('blur',()=>queueMicrotask(finishColour));
+ controls.push(values=>{
+  if(colourOpen)return;
+  const mixed=values.color==='mixed';
+  colourLabel.textContent=mixed?'Couleur : mixte ':'Couleur ';
+  label.dataset.state=mixed?'mixed':'';
+  color.value=mixed?'#000000':values.color;
+ });
+ label.append(colourLabel,color);bar.append(label);
+ selector('Alignement',[['left','Gauche'],['center','Centré'],['right','Droite']],'align');
+ const refresh=()=>{if(!activePopup&&!colourOpen)show(selectedRichRange(z))};
+ z.addEventListener('keyup',refresh);
+ z.addEventListener('mouseup',refresh);
+ z.addEventListener('touchend',()=>setTimeout(refresh,120));
+ z.addEventListener('input',release);
+ document.body.append(bar);
+ formatControllers.set(z,{
+  owns:target=>bar.contains(target)||Array.from(popups).some(p=>p.contains(target)),
+  release,dismiss,
+  destroy:()=>{bar.remove();for(const popup of popups)popup.remove()},
+  selection:live=>{if(!activePopup&&!colourOpen&&!bar.contains(document.activeElement)){pinned=null;show(live)}}
+ });
  return bar;
 }
 
@@ -2065,14 +2016,15 @@ function block(x,p,items=p.blocks,section=null){
   }
   else{
    const z=n('div','ed '+(x.kind==='heading'||x.kind==='event'?'heading':x.kind==='text'?'text':'link-block'));
-   if(x.kind!=='button'&&typeof x.rich==='string'&&x.rich){z.innerHTML=htmlSafe(x.rich);restoreInlineColours(z)}else z.textContent=x.text||'';
+   if(x.kind!=='button'&&typeof x.rich==='string'&&x.rich)richEditor.load(z,x.rich);else z.textContent=x.text||'';
    z.contentEditable=String(!preview);z.dataset.placeholder=STARTER_TEXT[x.kind]||'Touchez pour écrire…';z.setAttribute('role','textbox');
    if(x.kind!=='button'){
     // A single main heading per page; later headings are readable subheadings.
     const isPrimary=x.kind==='heading'&&pageMainTitle(p)===x;
     if(x.kind==='heading'||x.kind==='event')z.classList.add(isPrimary?'heading-primary':'heading-secondary');
-    z.style.fontSize=displayedHeadingSize(x,p)+'px';
-    if(x.bold)z.style.fontWeight='700';
+    z.style.setProperty('font-size',displayedHeadingSize(x,p)+'px',BLOCK_SIZES.includes(Number(x.size))?'important':'');
+    if(ALIGNMENTS.includes(x.align))z.style.textAlign=x.align;
+    if(x.bold){z.dataset.richBold='';z.style.setProperty('font-weight','700','important')}
     if(x.italic)z.style.fontStyle='italic';
     if(validColor(x.color))z.style.color=x.color;
    }
@@ -2088,14 +2040,12 @@ function block(x,p,items=p.blocks,section=null){
       range.selectNodeContents(z);selection.removeAllRanges();selection.addRange(range);
      });
    };
-   z.addEventListener('pointerdown',()=>{if(rememberedSelection?.host===z)rememberedSelection=null});
-   z.addEventListener('keydown',()=>{if(rememberedSelection?.host===z)rememberedSelection=null});
-   z.oninput=()=>{rememberedSelection=null;saveRich(x,z)};
+   z.oninput=()=>saveRich(x,z);
    z.onpaste=e=>{
     const html=e.clipboardData?.getData('text/html')||'';
     if(!html)return;
     e.preventDefault();
-    const safe=htmlSafe(html);
+    const safe=htmlSafe(html,true);
     if(safe)document.execCommand('insertHTML',false,safe);
     else document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));
    };
@@ -2104,7 +2054,8 @@ function block(x,p,items=p.blocks,section=null){
     if(validTime(x.atTime))line.append(n('time','editor-event-hour',x.atTime+' — '));
     line.append(z);box.append(line);
    }else box.append(z);
-   if(x.kind!=='button'&&!preview)editorFormatToolbar(x,z,box);
+   if(x.kind!=='button'&&!preview)editorFormatToolbar(x,z,box,x.kind==='heading'
+    ?(['h1','h2','h3'].includes(x.headingLevel)?x.headingLevel:pageMainTitle(p)===x?'h1':'h2'):'p');
    if(x.kind==='event'&&!preview){
     const timeRow=timeChooser(x.atTime,'Heure de l’événement',hour=>{
      x.atTime=hour;mark();

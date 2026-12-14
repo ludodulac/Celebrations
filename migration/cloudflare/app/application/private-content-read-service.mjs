@@ -47,6 +47,8 @@ async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={},allo
     if(['string','number','boolean'].includes(typeof block[key])&&
         (typeof block[key]!=='string'||block[key].length<=50000))
       copy[key]=block[key];
+  if(block.kind==='heading'&&['h1','h2','h3'].includes(block.headingLevel))
+   copy.headingLevel=block.headingLevel;
   if(block.kind==='section'){
     if(!Array.isArray(block.columns)||block.columns.length>6)return null;
     copy.columns=[];

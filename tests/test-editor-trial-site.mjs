@@ -102,10 +102,10 @@ test('Trial site rejects invalid stages and POST, but the live official host is 
  assert.equal((await handleTrialSite(new Request(site+'?celebration=999'),env)).status,404);
 });
 
-test('Site preview sanitises saved rich text while retaining only selected colour and bold',()=>{
- assert.ok(TRIAL_SITE_CLIENT.includes("function inlineTextColor("));
+test('Site preview uses the allowlisted rich text visitor renderer',()=>{
+ assert.ok(TRIAL_SITE_CLIENT.includes("function formattedText("));
  assert.ok(TRIAL_SITE_CLIENT.includes("tag==='SPAN'||tag==='FONT'"));
- assert.ok(TRIAL_SITE_CLIENT.includes("wrapper.style.color=color"));
+ assert.ok(TRIAL_SITE_CLIENT.includes("el.style.color=color"));
  assert.ok(TRIAL_SITE_CLIENT.includes("['SCRIPT','STYLE','SVG','IFRAME','OBJECT','TEMPLATE']"));
 });
 
@@ -191,10 +191,10 @@ test('formatting: selection commands never fall back to whole-block mutations',(
  assert.doesNotMatch(toolbar,/else\s*\{\s*x\.color\s*=|else\s*\{\s*x\[prop\]\s*=/,'Formatting without a selection must not recolor or restyle a complete block');
 });
 test('formatting: sanitizer preserves all toolbar-generated inline properties',()=>{
- const source=readFileSync(new URL('../migration/cloudflare/editor-demo-client-source.js',import.meta.url),'utf8');
- const sanitizer=source.slice(source.indexOf('function htmlSafe('),source.indexOf('function saveRich('));
- assert.match(sanitizer,/\.style\.textAlign/,'Text alignment must survive save/reopen');
- assert.match(sanitizer,/inline-block/,'Selected text alignment must not silently disappear');
+ const source=readFileSync(new URL('../migration/cloudflare/app/admin/editor-rich-text.mjs',import.meta.url),'utf8');
+ assert.match(source,/wrapper\.style\.textAlign=alignment/);
+ assert.match(source,/wrapper\.style\.display='inline-block'/);
+ assert.match(source,/const levels=\['p','h1','h2','h3'\]/);
 });
 test('formatting: popup menus must be cleaned up with their editor',()=>{
  const source=readFileSync(new URL('../migration/cloudflare/editor-demo-client-source.js',import.meta.url),'utf8');
@@ -207,9 +207,8 @@ test('formatting: editor source parses in its actual async execution context',()
  assert.doesNotThrow(()=>new Function('(async()=>{'+source));
 });
 test('formatting: saved rich text retains a safe selection-specific alignment',()=>{
- const source=readFileSync(new URL('../migration/cloudflare/editor-demo-client-source.js',import.meta.url),'utf8');
- const sanitizer=source.slice(source.indexOf('function htmlSafe('),source.indexOf('function saveRich('));
- assert.match(sanitizer,/ALIGNMENTS\.includes\(node\.style\.textAlign\)/);
- assert.match(sanitizer,/span\.style\.textAlign=align/);
- assert.match(sanitizer,/span\.style\.display='inline-block'/);
+ const source=readFileSync(new URL('../migration/cloudflare/app/admin/editor-rich-text.mjs',import.meta.url),'utf8');
+ assert.match(source,/alignments\.includes\(v\)/);
+ assert.match(source,/element\.style\.textAlign=nextAlign/);
+ assert.match(source,/p\.runs\.some\(r=>!r\.br&&r\.start<end&&r\.end>start\)/);
 });
