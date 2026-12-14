@@ -21,6 +21,11 @@ const welcome={id:'neutral-accueil-general',group:'page',name:'Accueil',visibili
  {id:'seed-browser-1',kind:'text',text:'Titre local initial et sous-titre local',rich:'<p>Titre local initial</p><p>Sous-titre local</p>'},
  {id:'seed-browser-2',kind:'heading',headingLevel:'h2',text:'Titre existant distinct',rich:'<strong>Titre existant distinct</strong>'},
  {id:'seed-browser-3',kind:'text',text:'Paragraphe normal voisin',rich:'Paragraphe normal voisin'},
+ {id:'seed-photo-section',kind:'section',layout:'columns',columnTopMargins:[5,0],columnAlignments:['top','top'],columns:[
+  [{id:'seed-photo',kind:'image',src:'/assets/home/automne-ordinateur.webp'}],
+  [{id:'seed-work-title',kind:'heading',text:'Travaille (exemple fictif)'},
+   {id:'seed-work-body',kind:'text',text:'Le texte reste dans sa colonne.'}]]},
+
 ]};
 const hiddenId='neutral-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const hiddenText='Confidentiel fictif navigateur';
@@ -190,10 +195,51 @@ try{
     await select(1,0,0,5);
     await menu('Alignement','Centré');
     out.alignHtml=await block(1).innerHTML();
+    await select(1,0,0,5);
+    const picker=page.getByLabel('Couleur du texte',{exact:true}).filter({visible:true}).last();
+    await picker.evaluate(el=>{
+     el.dispatchEvent(new Event('pointerdown',{bubbles:true}));
+     el.value='#295a91';
+     el.dispatchEvent(new Event('input',{bubbles:true}));
+     el.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    assert.equal(await block(1).locator('h1 span').evaluate(el=>getComputedStyle(el).color),'rgb(41, 90, 145)');
+
+    await select(1,2,2,4);
+    await menu('Alignement','Justifié');
+    assert.equal(await block(1).locator('h3').evaluate(el=>getComputedStyle(el).textAlign),'justify');
+    const original=page.locator('.canvas .content-section[data-section-id="seed-photo-section"]');
+    const column=original.locator('.section-column').first();
+    const paragraphOrder=()=>original.locator('.section-column').nth(1).locator('.block').evaluateAll(nodes=>nodes.map(el=>el.dataset.id));
+    const order=await paragraphOrder();
+    await activate(column.getByLabel('Disposition de la colonne gauche',{exact:true}));
+    const margin=column.getByRole('spinbutton',{name:'Marge haute (ordinateur, px)'});
+    const padding=el=>el.evaluate(n=>getComputedStyle(n).paddingTop);
+    const mobilePadding=await padding(column);
+    await margin.fill('43');await margin.press('Tab');
+    assert.equal(await padding(column),width<681?mobilePadding:'43px');
+    assert.deepEqual(await paragraphOrder(),order);
+    await activate(original.getByRole('button',{name:'Dupliquer le bloc entier',exact:true}));
+    // Resolve the new zone by its duplicated heading, independently of insert controls.
+    const sections=page.locator('.canvas .content-section').filter({hasText:'Travaille (exemple fictif)'});
+    assert.equal(await sections.count(),2);
+    assert.equal(await padding(sections.nth(1).locator('.section-column').first()),width<681?mobilePadding:'43px');
+
     await page.locator('#save-btn').click();
     await page.waitForFunction(()=>document.querySelector('#status')?.textContent?.includes('après enregistrement'));
     const draft=(await stored()).shared.pages.find(p=>p.id===welcome.id);
     out.storedRich=draft.blocks.find(b=>b.id==='seed-browser-1')?.rich;
+    const sectionIndex=draft.blocks.findIndex(b=>b.id==='seed-photo-section');
+    const [savedOriginal,savedCopy]=draft.blocks.slice(sectionIndex,sectionIndex+2);
+    assert.notEqual(savedCopy.id,savedOriginal.id);
+    assert.deepEqual(savedOriginal.columnTopMargins,[43,0]);
+    assert.deepEqual(savedCopy.columnTopMargins,[43,0]);
+    for(const [i,column] of savedOriginal.columns.entries())for(const [j,child] of column.entries()){
+     const copied=savedCopy.columns[i][j];assert.notEqual(copied.id,child.id);
+     assert.equal(copied.src,child.src);assert.equal(copied.text,child.text);
+    }
+    out.duplicatedZone=true;
+
     assert.ok(draft.blocks.some(b=>b.id==='seed-browser-1'&&/<h1(?: |>)|<h3(?: |>)/.test(b.rich)));
     assert.ok(out.log.some(([method,path,status])=>method==='POST'&&path==='/api/editor-open-draft'&&status===200));
     visitorContext=await browser.newContext(ctxArgs);
@@ -230,7 +276,15 @@ try{
     assert.equal((await h1.innerText()).trim(),'Titre local initial');
     assert.equal(await h1.evaluate(el=>getComputedStyle(el).textAlign),'center','anonymous visitor alignment survives CSP');
     assert.equal(await h1.locator('span').evaluate(el=>getComputedStyle(el).fontSize),'28px','anonymous visitor inline size survives CSP');
+    assert.equal(await h1.locator('span').evaluate(el=>getComputedStyle(el).color),'rgb(41, 90, 145)');
     assert.equal((await h3.innerText()).trim(),'Sous-titre local');
+    assert.equal(await h3.evaluate(el=>getComputedStyle(el).textAlign),'justify');
+    const visitorZones=onPage().locator('.trial-content-section').filter({hasText:'Travaille (exemple fictif)'});
+    assert.equal(await visitorZones.count(),2);
+    for(const zone of await visitorZones.all())
+     assert.equal(await padding(zone.locator('.trial-content-column').first()),width<681?'0px':'43px');
+    out.columnMarginAndJustify=true;
+
     await page.evaluate(()=>localStorage.clear());
     await page.reload();await page.locator('button[data-tab="pages"]').click();
     const reloadHeading=block(1).locator('h3');

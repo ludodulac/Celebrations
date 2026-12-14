@@ -23,7 +23,7 @@ export function formattedText(host, block) {
  const tags=new Map([['B','strong'],['STRONG','strong'],['I','em'],['EM','em'],['U','u'],
   ['BR','br'],['SPAN','span'],['FONT','span'],['P','p'],['H1','h1'],['H2','h2'],['H3','h3']]);
  const sizes={P:'16px',H1:'32px',H2:'24px',H3:'20px'};
- const alignment=['left','center','right'];
+ const alignment=['left','center','right','justify'];
  let count=0;
  function copy(node,target,depth){
   if(count++>=12000||depth>128)return;

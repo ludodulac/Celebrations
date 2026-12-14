@@ -32,8 +32,26 @@ export function createBlockModel(){
    presentation,columnAlignments:kind==='resource'?['center','center']:['top','top']});
   return {section,selectedIndex:layout==='columns'?1:0};
  }
- function duplicateData(existing,id,clone){
-  const copied=clone(existing);copied.id=id;return copied;
+ function duplicateData(existing,nextId,clone,prepare){
+  const copy=clone(existing);
+  function rekey(source,target){
+   target.id=nextId();
+   prepare(source,target);
+   if(target.kind==='section'&&Array.isArray(target.columns))
+    target.columns.forEach((column,i)=>{
+     if(Array.isArray(column))column.forEach((child,j)=>rekey(source.columns[i][j],child));
+    });
+  }
+  rekey(existing,copy);
+  return copy;
+ }
+ function clampMargin(value){
+  const number=Number(value);
+  return Number.isFinite(number)?Math.max(0,Math.min(500,Math.round(number))):0;
+ }
+ function columnTopMargin(section,index){return clampMargin(section.columnTopMargins?.[index])}
+ function patchColumnTopMargin(section,index,value){
+  return [0,1].map(side=>side===index?clampMargin(value):columnTopMargin(section,side));
  }
  function sectionStyle(section,validColor){
   const st=section.style&&typeof section.style==='object'?section.style:{};
@@ -56,5 +74,5 @@ export function createBlockModel(){
  }
  function nextLayout(layout){return layout==='columns'?'single':'columns'}
  return {createContent,createSection,createResourcePreset,duplicateData,sectionStyle,
-  patchSectionStyle,columnVerticalAlign,columnButtonLayout,nextLayout};
+  patchSectionStyle,columnVerticalAlign,columnButtonLayout,columnTopMargin,patchColumnTopMargin,nextLayout};
 }

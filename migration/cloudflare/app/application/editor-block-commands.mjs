@@ -1,8 +1,8 @@
 // M07: local list commands. Explicit arguments, no network or publication.
 export function createEditorBlockCommands({model}){
- function duplicateInContainer(existing,items,id,clone){
+ function duplicateInContainer(existing,items,nextId,clone,prepare=()=>{}){
   const index=items.indexOf(existing);if(index<0)return null;
-  const copy=model.duplicateData(existing,id,clone);
+  const copy=model.duplicateData(existing,nextId,clone,prepare);
   items.splice(index+1,0,copy);return copy;
  }
  function wrapRootBlock(page,original,added,id){

@@ -20,7 +20,7 @@ test('M05: les outils et Valider restent dans le flux normal, sans couche fixe',
 
 test('M07: le duplicata conserve la taille réelle, sans devenir un nouveau titre principal',()=>{
  const start=DEMO_CLIENT.indexOf('function sizeOf(x){');
- const end=DEMO_CLIENT.indexOf('// Keep the user\'s selection',start);
+ const end=DEMO_CLIENT.indexOf('const richEditor=',start);
  assert.ok(start>=0&&end>start);
  const env={editorBlockCommands:createEditorBlockCommands({model:createBlockModel()}),
   clone:v=>JSON.parse(JSON.stringify(v)),uniqueBlockId:(()=>{let id=98764;return()=>++id})(),marked:0,rendered:0};

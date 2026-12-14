@@ -47,7 +47,7 @@ test('M07 legacy fields, unknown kinds and media paths survive roundtrip and dup
  const page={id:'historic',blocks:[section],extraPage:{version:3}};
  const before=JSON.stringify(page);
  assert.equal(JSON.stringify(clone(page)),before,'no conversion of historical data on read');
- const duplicated=commands.duplicateInContainer(blocks[8],section.columns[1],'new-id',clone);
+ const duplicated=commands.duplicateInContainer(blocks[8],section.columns[1],()=>'new-id',clone);
  assert.deepEqual({...duplicated,id:9},blocks[8]);
  assert.notStrictEqual(duplicated,blocks[8]);
  assert.equal(blocks[3].src,'/media/photo.jpg');
@@ -92,4 +92,35 @@ test('M07 visible style changes preserve stored undocumented metadata',()=>{
  assert.equal(section.style.width,1,'pure function must not mutate until user command');
  assert.equal(model.columnVerticalAlign(section,0),'center');
  assert.equal(model.columnButtonLayout(section,1),'stack');
+});
+test('Duplicating a section inserts a faithful independent copy with new ids throughout',()=>{
+ const original={id:'section',kind:'section',layout:'columns',columnTopMargins:[0,34],
+  columnAlignments:['top','top'],hideOnSite:true,style:{shadow:true},columns:[
+   [{id:'image',kind:'image',src:'/media/photo.jpg',assetId:'keep-media-ref'}],
+   [{id:'title',kind:'heading',headingLevel:'h2',rich:'<h2 style="text-align:justify">Titre</h2>'},
+    {id:'nested',kind:'section',columns:[[],[{id:'text',kind:'text',text:'Secret',hideOnSite:true}]]}]
+  ]};
+ const after={id:'next'},items=[original,after],before=clone(original);
+ let id=0;
+ const copy=commands.duplicateInContainer(original,items,()=>String(++id),clone);
+ assert.deepEqual(items,[original,copy,after]);
+ assert.deepEqual([copy.id,...copy.columns.flat().map(b=>b.id),copy.columns[1][1].columns[1][0].id],['1','2','3','4','5']);
+ assert.deepEqual(copy.columnTopMargins,[0,34]);
+ assert.equal(copy.columns[0][0].assetId,'keep-media-ref');
+ assert.equal(copy.columns[1][0].rich,original.columns[1][0].rich);
+ assert.equal(copy.columns[1][0].headingLevel,'h2');
+ assert.equal(copy.hideOnSite,true);
+ assert.equal(copy.columns[1][1].columns[1][0].hideOnSite,true);
+ copy.columns[0][0].src='/media/replacement.jpg';
+ copy.style.shadow=false;
+ assert.deepEqual(original,before);
+});
+test('Desktop top margin is independent of order and the other column',()=>{
+ const section={columnTopMargins:[21,32],columns:[[{id:'img'}],[{id:'title'},{id:'para'}]]};
+ assert.deepEqual(model.patchColumnTopMargin(section,0,'45'),[45,32]);
+ assert.deepEqual(model.patchColumnTopMargin(section,1,999),[21,500]);
+ assert.deepEqual(model.patchColumnTopMargin(section,1,-1),[21,0]);
+ assert.deepEqual(model.patchColumnTopMargin(section,0,Infinity),[0,32]);
+ assert.deepEqual(section.columnTopMargins,[21,32]);
+ assert.deepEqual(section.columns[1].map(x=>x.id),['title','para']);
 });

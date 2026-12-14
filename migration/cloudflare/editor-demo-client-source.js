@@ -985,7 +985,9 @@ function applyPalette(){
  if(!stage||!chosen||!Array.isArray(chosen.shades)||chosen.shades.length!==5)return;
  if(/^#[0-9a-f]{6}$/i.test(chosen.shades[3]))stage.style.setProperty('--frame-color',chosen.shades[3]);
 }
-const BLOCK_SIZES=[14,16,18,20,24,28,32,40],ALIGNMENTS=['left','center','right'];
+const BLOCK_SIZES=[14,16,18,20,24,28,32,40];
+const ALIGNMENT_CHOICES=[['left','Gauche'],['center','Centré'],['right','Droite'],['justify','Justifié']];
+const ALIGNMENTS=ALIGNMENT_CHOICES.map(([value])=>value);
 function uniqueBlockId(){return 'block-'+crypto.randomUUID()}
 const editorBlockModel=createBlockModel();
 const editorBlockCommands=createEditorBlockCommands({model:editorBlockModel});
@@ -1003,11 +1005,12 @@ function displayedHeadingSize(x,p){
  return x.kind==='heading'&&pageMainTitle(p)===x?28:24;
 }
 function duplicateBlock(x,p,items=p.blocks){
- const copy=editorBlockCommands.duplicateInContainer(x,items,uniqueBlockId(),clone);
+ const copy=editorBlockCommands.duplicateInContainer(x,items,uniqueBlockId,clone,(source,duplicate)=>{
+  // Preserve the implicit size of a page title when its copy is no longer first.
+  if(['heading','event'].includes(source.kind)&&!BLOCK_SIZES.includes(Number(source.size)))
+   duplicate.size=displayedHeadingSize(source,p);
+ });
  if(!copy)return;
- // Keep exactly the displayed source size without making a second page title.
- if(['heading','event'].includes(x.kind)&&!BLOCK_SIZES.includes(Number(x.size)))
-  copy.size=displayedHeadingSize(x,p);
  selectedBlockId=String(copy.id);
  mark();render();
 }
@@ -1164,7 +1167,7 @@ function editorFormatToolbar(x,z,box,legacyType='p'){
   color.value=mixed?'#000000':values.color;
  });
  label.append(colourLabel,color);bar.append(label);
- selector('Alignement',[['left','Gauche'],['center','Centré'],['right','Droite']],'align');
+ selector('Alignement',ALIGNMENT_CHOICES,'align');
  const refresh=()=>{if(!activePopup&&!colourOpen)show(selectedRichRange(z))};
  z.addEventListener('keyup',refresh);
  z.addEventListener('mouseup',refresh);
@@ -2661,15 +2664,6 @@ function sectionSettings(section){
  const shadow=n('input');shadow.type='checkbox';shadow.checked=current.shadow;shadow.setAttribute('aria-label','Ombrage');
  shadow.onchange=()=>{section.style=editorBlockModel.patchSectionStyle(section,{shadow:shadow.checked},validColor);mark();render()};
 line('Ombre',shadow);
- if(section.layout==='columns'){
-  for(const [index,side] of [[0,'gauche'],[1,'droite']]){
-   const input=n('input');input.type='number';input.min='0';input.max='500';input.step='1';
-   input.value=String(Math.max(0,Math.min(500,Number(section.columnTopMargins?.[index])||0)));
-   input.setAttribute('aria-label','Marge haute colonne '+side+' (px)');
-   input.onchange=()=>{const margins=Array.isArray(section.columnTopMargins)?section.columnTopMargins.slice(0,2):[0,0];margins[index]=Math.max(0,Math.min(500,Math.round(Number(input.value)||0)));section.columnTopMargins=margins;mark();render()};
-   line('Marge haute '+side+' (px, ordinateur)',input);
-  }
- }
  const hidden=section.hideOnSite===true;
  const visibility=b('',event=>{
   event.stopPropagation();
@@ -2690,7 +2684,7 @@ function columnButtonLayout(section,index){return editorBlockModel.columnButtonL
 function columnPresentationSettings(section,index){
  const details=n('details','section-column-presentation');
  const side=index===0?'gauche':'droite';
- const summary=n('summary','','↕');
+ const summary=n('summary','','↕ Disposition');
  summary.title='Disposition de la colonne '+side;
  summary.setAttribute('aria-label','Disposition de la colonne '+side);
  details.append(summary);
@@ -2705,12 +2699,27 @@ function columnPresentationSettings(section,index){
   select.onchange=()=>{commit(select.value);mark();render()};
   line.append(select);fields.append(line);
  };
- if(section.layout==='columns')makeChoice('Alignement vertical',
-  [['top','Haut'],['center','Centre'],['bottom','Bas']],
-  columnVerticalAlign(section,index),value=>{
-   section.columnAlignments=[columnVerticalAlign(section,0),columnVerticalAlign(section,1)];
-   section.columnAlignments[index]=value;
-  });
+ if(section.layout==='columns'){
+  makeChoice('Alignement vertical',
+   [['top','Haut'],['center','Centre'],['bottom','Bas']],
+   columnVerticalAlign(section,index),value=>{
+    section.columnAlignments=[columnVerticalAlign(section,0),columnVerticalAlign(section,1)];
+    section.columnAlignments[index]=value;
+   });
+  const label=n('label','','Marge haute (ordinateur, px)');
+  const margin=n('input');margin.type='number';margin.min='0';margin.max='500';margin.step='1';
+  margin.value=String(editorBlockModel.columnTopMargin(section,index));
+  margin.onchange=()=>{
+   const previous=editorBlockModel.columnTopMargin(section,index);
+   const margins=editorBlockModel.patchColumnTopMargin(section,index,margin.value);
+   margin.value=String(margins[index]);
+   if(margins[index]===previous)return;
+   section.columnTopMargins=margins;
+   margin.closest('.section-column').style.setProperty('--column-desktop-top',margin.value+'px');
+   mark();
+  };
+  label.append(margin);fields.append(label);
+ }
  makeChoice('Disposition des boutons',
   [['stack','Les uns sous les autres'],['row','Côte à côte']],
   columnButtonLayout(section,index),value=>{
@@ -2724,7 +2733,7 @@ function sectionColumn(section,p,index,single=false){
  cell.dataset.columnIndex=String(index);cell.dataset.sectionId=String(section.id);
  cell.dataset.verticalAlign=columnVerticalAlign(section,index);
  cell.dataset.buttonLayout=columnButtonLayout(section,index);
- cell.style.setProperty('--column-desktop-top',Math.max(0,Math.min(500,Number(section.columnTopMargins?.[index])||0))+'px');
+ cell.style.setProperty('--column-desktop-top',editorBlockModel.columnTopMargin(section,index)+'px');
  let controls=null;
  if(!preview&&!single){
   controls=n('div','section-column-actions');const menu=n('div','section-element-menu');
@@ -2764,21 +2773,9 @@ const wrap=n('div','content-section');wrap.dataset.sectionId=section.id;
   layoutButton.title='Passer à '+(section.layout==='columns'?'un bloc seul':'deux colonnes');
   layoutButton.setAttribute('aria-label',layoutButton.title);tools.append(layoutButton);
   tools.append(sectionSettings(section));
-  if(section.layout==='columns'){
-   for(const [index,side] of [[0,'Gauche'],[1,'Droite']]){
-    const details=n('details','section-settings column-margin-settings');
-    const summary=n('summary','','⚙ '+side);
-    summary.title='Paramètres colonne '+side.toLowerCase();
-    summary.setAttribute('aria-label',summary.title);details.append(summary);
-    const fields=n('div','section-settings-fields');
-    const label=n('label','','Marge haute sur ordinateur (px)');
-    const input=n('input');input.type='number';input.min='0';input.max='500';input.step='1';
-    input.value=String(Math.max(0,Math.min(500,Number(section.columnTopMargins?.[index])||0)));
-    input.setAttribute('aria-label','Marge haute colonne '+side.toLowerCase());
-    input.onchange=()=>{const margins=Array.isArray(section.columnTopMargins)?section.columnTopMargins.slice(0,2):[0,0];margins[index]=Math.max(0,Math.min(500,Math.round(Number(input.value)||0)));section.columnTopMargins=margins;mark();render()};
-    label.append(input);fields.append(label);details.append(fields);tools.append(details);
-   }
-  }
+  const duplicate=b('⧉',()=>duplicateBlock(section,p),'sm');
+  duplicate.title='Dupliquer le bloc entier';
+  duplicate.setAttribute('aria-label',duplicate.title);tools.append(duplicate);
   tools.append(b('✕',async ()=>{if((await siteConfirm('Supprimer cette zone et son contenu ?'))){p.blocks=p.blocks.filter(x=>x!==section);mark();render()}},'sm'));
   wrap.append(tools);
  }
@@ -3958,7 +3955,8 @@ const GUIDE_TOPICS=[
    "Utilisez le + bleu pour ajouter une zone simple ou à deux colonnes.",
    "Utilisez le + vert dans la zone pour ajouter un titre, du texte, une image, un bouton, un audio ou une vidéo.",
    "Touchez un élément pour l’éditer, le déplacer, le dupliquer ou le supprimer.",
-   "Utilisez les commandes de la zone pour changer les colonnes, les bordures et les espacements.",
+   "Utilisez ↕ dans une colonne pour régler sa hauteur de départ sans déplacer ses éléments. La marge haute s’applique sur ordinateur.",
+   "Utilisez ⧉ sur le bloc entier pour recopier sa mise en page et tous ses éléments.",
    "Sur téléphone, les deux colonnes se présentent l’une sous l’autre."
   ],
   "note": "Supprimer un bloc de page ne supprime pas automatiquement son image du stockage."
