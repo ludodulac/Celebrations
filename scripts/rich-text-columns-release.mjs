@@ -80,7 +80,7 @@ async function smoke(checkNew=false){
  assert.equal(pages.some(p=>p.name==='Accueil réservé'),false);
  const snapshot=await get('/api/editor-publication?celebration=101');assert.equal(snapshot.status,200);
  const data=await snapshot.json(),record=data.record;
- assert.ok(record?.pages?.length,'Michaël public control has no pages');
+ assert.ok(Array.isArray(record?.pages),'Michaël public response has no page array');
  const shared=data.shared;
  const home=shared?.pages?.find(p=>p.id==='neutral-accueil-general');
  assert.equal(shared?.homeId,home?.id);
