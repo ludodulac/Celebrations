@@ -2152,7 +2152,9 @@ function block(x,p,items=p.blocks,section=null){
   const videoSize=Number.isInteger(x.widthPct)&&x.widthPct>=20&&x.widthPct<=100?x.widthPct:100;
   if(visual.style){visual.style.width=videoSize+'%';visual.style.maxWidth='100%';visual.style.marginInline='auto'}
 
-  if(cover){const img=n('img');img.src=cover;img.alt=x.text||'Vidéo';img.loading='lazy';visual.append(img)}
+  const drivePreview=preview?siteVideoInfo(href):null;
+  if(drivePreview?.provider==='drive')mountDriveDraftPreview(visual,href,drivePreview.embed,x.text,cover);
+  else if(cover){const img=n('img');img.src=cover;img.alt=x.text||'Vidéo';img.loading='lazy';visual.append(img)}
   else if(href)visual.append(websiteThumb(href,x.text||'Lien vidéo'));
   else visual.append(n('span','','▶ Vidéo'));
   box.append(visual);
@@ -2161,7 +2163,7 @@ function block(x,p,items=p.blocks,section=null){
   videoCaption.hidden=!String(x.text||'').trim();box.append(videoCaption);
   if(!preview){
    const row=n('div','link-line'),inp=n('input','link-input');inp.type='url';
-   inp.value=x.href||'';inp.placeholder='Lien YouTube, Vimeo, site ou vidéo';
+   inp.value=x.href||'';inp.placeholder='Lien YouTube, Vimeo, Google Drive ou vidéo';
    inp.setAttribute('aria-label','Lien de la vidéo');
    inp.oninput=()=>{
     const entered=inp.value.trim();
