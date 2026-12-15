@@ -122,10 +122,10 @@ function needsPrivateGate(page, space) {
 // All data loaders MUST be server-owned and consult authoritative PUBLISHED
 // records. They must never read request-supplied page/policy/grants or editor
 // drafts. Generic ID is only a lookup key, never proof of permission.
-async function evaluate(request, env, {pageId, loadPublishedPage, loadPublishedSpace, loadPublishedCelebrationPolicy}) {
+async function evaluate(request, env, {pageId, loadPublishedPage, loadPublishedSpace, loadPublishedCelebrationPolicy},memo) {
   if (!stable(pageId) || typeof loadPublishedPage !== 'function' ||
       typeof loadPublishedSpace !== 'function') return null;
-  const principal = await resolveVerifiedMember(request, env);
+  const principal = await (memo?(memo.identity??=resolveVerifiedMember(request,env)):resolveVerifiedMember(request,env));
   if (!principal) return null;
   const page = await loadPublishedPage(pageId, env);
   if (!releasedPage(page, pageId)) return null;
@@ -140,7 +140,9 @@ async function evaluate(request, env, {pageId, loadPublishedPage, loadPublishedS
   if (!needsPrivateGate(page, space)) return null;
   // Canonical page and space ownership must agree before consulting grants.
   if (space && space.celebrationId !== page.celebrationId) return null;
-  const context = await loadTrustedGrants(env.DB, principal, space, page.celebrationId);
+  const scope=page.celebrationId+'|'+(space?.id||'');
+  if(memo&&!memo.grants.has(scope))memo.grants.set(scope,loadTrustedGrants(env.DB,principal,space,page.celebrationId));
+  const context=await (memo?memo.grants.get(scope):loadTrustedGrants(env.DB,principal,space,page.celebrationId));
   if(!context.celebrationEnrolled || !canAccessPage(page, context)) return null;
   if(typeof loadPublishedCelebrationPolicy==='function'){
     const policy=await loadPublishedCelebrationPolicy(String(page.celebrationId));
@@ -202,6 +204,18 @@ export async function handlePrivateMedia(request, env, options = {}) {
       status: range && object.range ? 206 : 200, headers
     }), request.method);
   } catch { return unavailable(); }
+}
+
+// Bulk reads use exactly the single-page evaluator, with its verified identity
+// and per-scope grants cached only for the life of this one HTTP request.
+export async function collectAuthorizedPublishedPages(request,env,pageIds,loaders,visit){
+ if(!['GET','HEAD'].includes(request.method)||!Array.isArray(pageIds)||pageIds.length>100||
+    typeof visit!=='function')throw TypeError('Invalid member document request');
+ const memo={grants:new Map()};
+ for(const pageId of new Set(pageIds)){
+  const decision=await evaluate(request,env,{...loaders,pageId},memo);
+  if(decision)await visit(decision);
+ }
 }
 
 // Search/navigation/translations: return ONLY authorized canonical IDs.

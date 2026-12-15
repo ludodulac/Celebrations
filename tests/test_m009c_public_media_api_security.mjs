@@ -183,7 +183,7 @@ test('M009-C: general gallery cannot promote an explicitly private upload',async
  const f=editorStorage(state({catalogue:[privateRecord]}));
  assert.equal((await handlePublicEditorUpload(new Request(SITE+JPG),
   {EDITOR_BUCKET:f.bucket})).status,404);
- const publicRecord={src:JPG,source:'uploaded',general:true};
+ const publicRecord={src:JPG,type:'image',source:'uploaded',general:true};
  const pub=editorStorage(state({page:imagePage('/media/other.jpg'),
   catalogue:[publicRecord]}));
  assert.equal((await handlePublicEditorUpload(new Request(SITE+JPG),
@@ -257,5 +257,44 @@ test('M009-C: route config and static builder cannot bypass the early asset guar
   const source=readFileSync(new URL('../migration/cloudflare/'+name,import.meta.url),'utf8');
   assert.equal(source.includes('member-private-access.mjs'),false,
    'Do not activate M008-C private member endpoints');
+ }
+});
+
+test('editor media follows the effective public page and nested block publication state',async()=>{
+ const entries=[
+  {name:'published image',page:imagePage(),status:200},
+  {name:'draft publication',page:imagePage(JPG,{publicationStatus:'draft'}),status:404},
+  {name:'member-only block',page:imagePage(JPG,{blocks:[{kind:'section',columns:[[
+   {kind:'image',src:JPG,accessPolicy:{mode:'SELECTED_TYPES',typeIds:['member-type:choir']}}
+  ]]}]}),status:404},
+  {name:'hidden block',page:imagePage(JPG,{blocks:[{kind:'image',src:JPG,hideOnSite:true}]}),status:404}
+ ];
+ for(const {name,page,status} of entries){
+  for(const general of [false,true]){
+   const f=editorStorage(state({page,catalogue:[{src:JPG,type:'image',source:'uploaded',general}]}));
+   // Ordinary unauthenticated visitor; visibility is an ownership property,
+   // not an assumption based on which page they were previously browsing.
+   const response=await handlePublicEditorUpload(new Request(SITE+JPG),{EDITOR_BUCKET:f.bucket});
+   assert.equal(response.status,status,name+' general='+general);
+   assert.equal(f.calls.some(k=>k.startsWith('editor-trials/uploads/')),status===200);
+  }
+ }
+});
+
+test('standalone link cannot publish assets of an explicitly member-only block',async()=>{
+ const page=imagePage(JPG,{blocks:[{kind:'section',accessPolicy:{mode:'SELECTED_TYPES',
+  typeIds:['member-type:choir']},columns:[[{kind:'image',src:JPG}]]}]});
+ const f=editorStorage(state({page,catalogue:[{src:JPG,type:'image',source:'uploaded',publicLink:true}]}));
+ const response=await handlePublicEditorUpload(new Request(SITE+JPG),{EDITOR_BUCKET:f.bucket});
+ assert.equal(response.status,404);
+ assert.equal(f.calls.some(k=>k.startsWith('editor-trials/uploads/')),false);
+});
+
+test('upload covers follow their owning video publication status too',async()=>{
+ for(const visibility of ['published','draft']){
+  const page=imagePage(JPG,{visibility,blocks:[{kind:'video',href:'https://example.test/video.mp4',cover:JPG}]});
+  const f=editorStorage(state({page,catalogue:[{src:JPG,type:'image',source:'uploaded',general:true}]}));
+  const result=await handlePublicEditorUpload(new Request(SITE+JPG),{EDITOR_BUCKET:f.bucket});
+  assert.equal(result.status,visibility==='published'?200:404,visibility);
  }
 });

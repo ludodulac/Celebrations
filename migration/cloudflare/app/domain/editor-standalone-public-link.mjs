@@ -34,6 +34,18 @@ function restrictedPage(p){
   if(PRIVATE.has(String(v||'').toLowerCase()))return true;
  return false;
 }
+function restrictedBlockReferences(blocks,src){
+ if(!Array.isArray(blocks))return false;
+ for(const block of blocks){
+  if(!object(block))continue;
+  const protectedBlock=block.hideOnSite===true||
+   own(block,'accessPolicy')&&!publicPolicy(block.accessPolicy)||
+   block.private===true||block.isPrivate===true||block.restricted===true;
+  if(protectedBlock&&references(block,src))return true;
+  if(Array.isArray(block.columns)&&block.columns.some(col=>restrictedBlockReferences(col,src)))return true;
+ }
+ return false;
+}
 function restrictedAudience(version){
  const aud=version?.audience;
  const scope=typeof aud==='string'?aud:aud?.scope;
@@ -50,11 +62,11 @@ export function referencedByRestrictedOwner(state,src){
  if(!object(state)||!src)return true;
  for(const aggregate of [state,state.published]){
   for(const page of aggregate?.shared?.pages||[])
-   if(restrictedPage(page)&&references(page,src))return true;
+   if(restrictedPage(page)&&references(page,src)||restrictedBlockReferences(page?.blocks,src))return true;
   for(const [cid,draft] of Object.entries(aggregate?.drafts||{})){
    const privateCelebration=restrictedCelebration(state,cid);
    for(const page of draft?.pages||[])
-    if((privateCelebration||restrictedPage(page))&&references(page,src))return true;
+    if((privateCelebration||restrictedPage(page))&&references(page,src)||restrictedBlockReferences(page?.blocks,src))return true;
    // Space membership and grants never imply permission to publish editor URLs.
    for(const space of draft?.spaces||[])
     if(references(space,src))return true;

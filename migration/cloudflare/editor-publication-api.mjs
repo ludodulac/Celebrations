@@ -194,6 +194,18 @@ export function initialPublication(state){
 }
 const validVisibility=x=>['draft','published','hidden'].includes(x);
 export function publiclyVisible(p){return p&&p.visibility!=='hidden'&&p.visibility!=='draft'}
+function publicCelebrationVisibility(published,celebration){
+ const id=String(celebration);
+ const mode=published.celebrationAccessPolicies?.[id]?.mode;
+ const plan=published.plans?.find(p=>String(p.id)===id);
+ return (mode===undefined||mode==='PUBLIC')&&
+  celebrationVisibleFor(id,published.celebrationVisibility||{},plan?.visibility)&&
+  (!plan||!!projectPublicPlan(plan));
+}
+export function publicCelebrationPages(published,celebration,blockedIds){
+ if(!publicCelebrationVisibility(published,celebration))return [];
+ return projectPublicPages(published.drafts?.[celebration]?.pages,blockedIds);
+}
 export function publicSnapshot(state,celebration){
  const published=state.published||initialPublication(state);
  const privateIds=privatePublicationIds(state,published);
@@ -201,11 +213,9 @@ export function publicSnapshot(state,celebration){
  const mayDisplayCelebration=id=>published.celebrationAccessPolicies?.[String(id)]?.mode===undefined||
   published.celebrationAccessPolicies[String(id)].mode==='PUBLIC';
  const original=published.drafts?.[celebration]||null;
- const plan=published.plans?.find(p=>p.id===celebration);
- const celebrationVisible=mayDisplayCelebration(celebration)&&celebrationVisibleFor(celebration,visibility,plan?.visibility)&&
-  (!plan||!!projectPublicPlan(plan));
+ const celebrationVisible=publicCelebrationVisibility(published,celebration);
  const record=celebrationVisible&&original?{
-  pages:orderCelebrationPages(projectPublicPages(original.pages,privateIds),published.celebrationPageOrder?.[celebration])
+  pages:orderCelebrationPages(publicCelebrationPages(published,celebration,privateIds),published.celebrationPageOrder?.[celebration])
  }:null;
  const pages=projectSharedPageOrder(projectPublicPages(published.shared?.pages,privateIds),state.sharedPageOrder);
  const homeId=pages.some(p=>p.id===published.shared?.homeId)
@@ -273,6 +283,21 @@ export async function releasedPublicSpaces(state,cid,db){
 // asset, unless the SAME asset also appears on an actually published page.
 function restrictedMediaSources(state,published){
  const restricted=new Set();
+ const scanRestricted=(blocks,scanned)=>{
+  scanBlocks(blocks,scanned,null,'');
+  for(const block of blocks||[]){
+   if(!block||typeof block!=='object')continue;
+   if(block.kind==='section'){
+    for(const column of block.columns||[])scanCover(column);
+   }else addCover(block);
+  }
+ };
+ const addCover=block=>{const cover=validWeb(block?.cover);if(cover)restricted.add(cover);};
+ const scanCover=blocks=>{for(const block of blocks||[]){
+  if(block?.kind==='section')for(const column of block.columns||[])scanCover(column);
+  else addCover(block);
+ }};
+
  for(const aggregate of [state,published]){
   const pages=[...(aggregate?.shared?.pages||[])];
   for(const draft of Object.values(aggregate?.drafts||{})){
@@ -283,11 +308,11 @@ function restrictedMediaSources(state,published){
    const scanned=new Map();
    if(eligiblePublicPage(page)&&!page.spaceId){
     const walk=blocks=>{for(const block of blocks||[]){
-     if(block&&Object.hasOwn(block,'accessPolicy')&&block.accessPolicy?.mode!=='PUBLIC')scanBlocks([block],scanned,null,'');
+     if(block&&(block.hideOnSite===true||Object.hasOwn(block,'accessPolicy')&&block.accessPolicy?.mode!=='PUBLIC'))scanRestricted([block],scanned);
      else if(block?.kind==='section')for(const col of block.columns||[])walk(col);
     }};
     walk(page.blocks);
-   }else scanBlocks(page?.blocks,scanned,null,'');
+   }else scanRestricted(page?.blocks,scanned);
    for(const m of scanned.values())restricted.add(m.src);
   }
  }
@@ -298,17 +323,10 @@ function restrictedMediaSources(state,published){
 export function publishedMedia(state,privateIds){
  const published=state.published||initialPublication(state);
  const blocked=privateIds||privatePublicationIds(state,published);
- const visibility=published.celebrationVisibility||{};
  const sharedPages=projectPublicPages(published.shared?.pages,blocked);
  const drafts={};
- for(const [id,record] of Object.entries(published.drafts||{})){
-  const plan=published.plans?.find(x=>String(x.id)===String(id));
-  if(published.celebrationAccessPolicies?.[id]?.mode&&
-     published.celebrationAccessPolicies[id].mode!=='PUBLIC')continue;
-  if(!celebrationVisibleFor(id,visibility,plan?.visibility)||
-     plan&&!projectPublicPlan(plan))continue;
-  drafts[id]={pages:projectPublicPages(record.pages,blocked)};
- }
+ for(const id of Object.keys(published.drafts||{}))
+  drafts[id]={pages:publicCelebrationPages(published,id,blocked)};
  const visibleMedia=discoverMedia({shared:{pages:sharedPages},drafts});
  const publicSources=new Set(visibleMedia.map(m=>m.src));
  const restricted=restrictedMediaSources(state,published);

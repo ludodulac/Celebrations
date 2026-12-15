@@ -1,6 +1,6 @@
 // M011-B — opt-in private reads. All HTTP authorization runs through M008-C
 // (and M010-A explicit identity + live D1 grants). Used by isolated Worker routes.
-import {handlePrivatePage,handlePrivateMedia,allowedPrivatePageIds,privateNotFound,resolveVerifiedMember,loadTrustedGrants}
+import {handlePrivatePage,handlePrivateMedia,allowedPrivatePageIds,collectAuthorizedPublishedPages,privateNotFound,resolveVerifiedMember,loadTrustedGrants}
   from '../security/member-private-access.mjs';
 import {createCanonicalPrivateLoaders}
   from '../persistence/private-canonical-content.mjs';
@@ -9,8 +9,10 @@ import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslat
 import {canAccessBlock} from '../domain/member-access.mjs';
 import {allowedPublicLink,inheritBlockPolicies} from '../domain/editor-public-projection-security.mjs';
 import {createCelebrationPageLinks} from '../domain/celebration-page-links.mjs';
-import {isPrivateMediaReference}
-  from '../security/public-media-boundary.mjs';
+import {isPrivateMediaReference,publicMediaBindingsSafe} from '../security/public-media-boundary.mjs';
+import {editorUploadFilename,editorUploadResponseFormat} from '../domain/editor-upload-formats.mjs';
+import {attachMemberPageFiles,isPublishedPageFile} from '../domain/member-page-file.mjs';
+import {handleEditorMediaFile} from '../../editor-publication-api.mjs';
 
 const {memberDestination,memberHref}=createCelebrationPageLinks();
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -38,7 +40,7 @@ const privateBucketSafe=env=>!!env?.PRIVATE_MEMBER_BUCKET&&
 // storage keys, internal link indexes, unpublished translations or draft fields.
 // Media references are canonical opaque IDs; bytes use handlePrivateMedia.
 const fields=['id','kind','text','rich','bold','italic','color','size','align',
-  'widthPct','layout','presentation','thickness','displayAsButton','atTime'];
+  'widthPct','layout','presentation','thickness','displayAsButton','atTime','download'];
 async function safeBlock(block,pageId,loaders,blockedIds,depth=0,context={},allowMemberTarget=async()=>false) {
   if(!obj(block)||depth>12||typeof block.kind!=='string'||block.kind.length>40||
       block.hideOnSite===true||!canAccessBlock(block,context))return null;
@@ -133,7 +135,7 @@ async function pageView(page,loaders,languageId,context={},allowMemberTarget) {
 // HTTP-facing Worker contracts: route owner must pass ONLY path IDs and
 // desired language; all content, identities, policies and grants are loaded
 // afresh from the trusted bindings. No browser-provided ACLs are accepted.
-export function canonicalPrivatePageOptions(env,pageId,{languageId}={}) {
+export function canonicalPrivatePageOptions(env,pageId,{languageId,memberFile}={}) {
   const loaders=createCanonicalPrivateLoaders(env);
   return {...loaders,pageId,
     render:async({page,context},request)=>{
@@ -148,11 +150,55 @@ export function canonicalPrivatePageOptions(env,pageId,{languageId}={}) {
         return checked.get(key)??false;
       };
       const view=await pageView(page,loaders,languageId,context,allowMemberTarget);
-      return view?Response.json(view):privateNotFound();
+      if(!view)return privateNotFound();
+      if(!memberFile)return Response.json(attachMemberPageFiles(view,new URL(request.url).origin));
+      return serveAuthorizedPageUpload(request,env,{view,filename:memberFile});
     }};
 }
 export async function handleCanonicalPrivatePage(request,env,{pageId,languageId}={}) {
   return handlePrivatePage(request,env,canonicalPrivatePageOptions(env,pageId,{languageId}));
+}
+// The caller must pass a page response produced by the canonical member gate,
+// or by the enrolled celebration block projection. No client-supplied view.
+export async function serveAuthorizedPageUpload(request,env,{view,filename}){
+ const requestUrl=new URL(request.url);
+ if(!editorUploadFilename(filename)||!publicMediaBindingsSafe(env)||
+    !isPublishedPageFile(view,requestUrl.origin,filename))return privateNotFound();
+ const fileUrl=new URL('/media/new/'+filename,requestUrl.origin);
+ const file=await handleEditorMediaFile(new Request(fileUrl,request),env);
+ if(!file.ok){
+  if(file.status!==416)return privateNotFound();
+  const range=file.headers.get('content-range');
+  return new Response(null,{status:416,headers:{...headers,...(range?{'content-range':range}:{})}});
+ }
+ // Never trust the object's uploaded metadata or turn a private reply into a
+ // cacheable public one. Reconstruct only the HTTP fields the viewer needs.
+ const h=new Headers(headers),format=editorUploadResponseFormat(filename);
+ for(const key of ['accept-ranges','content-length','content-range']){
+  const value=file.headers.get(key);if(value)h.set(key,value);
+ }
+ h.set('content-type',format.mime);
+ h.set('content-security-policy',"default-src 'none'; sandbox");
+ const download=requestUrl.searchParams.get('download')==='1';
+ h.set('content-disposition',format.attachment||download
+  ?'attachment; filename="'+filename+'"':'inline');
+ return new Response(request.method==='HEAD'?null:file.body,{status:file.status,headers:h});
+}
+export async function handleCanonicalMemberPageFile(request,env,{pageId,languageId,filename}={}) {
+ if(!editorUploadFilename(filename)||!publicMediaBindingsSafe(env))return privateNotFound();
+ return handlePrivatePage(request,env,canonicalPrivatePageOptions(env,pageId,{languageId,memberFile:filename}));
+}
+// Only render exact published pages AFTER checking live member grants. Neither
+// draft storage nor the editor catalogue contributes any result.
+export async function memberPublishedPrivateDocumentViews(request,env,{celebrationId,languageId}){
+ const loaders=createCanonicalPrivateLoaders(env);
+ const pageIds=await loaders.candidatePageIds(celebrationId);
+ const views=[];
+ await collectAuthorizedPublishedPages(request,env,pageIds,loaders,async({page,context})=>{
+  const view=await pageView(page,loaders,languageId,context);
+  if(view)views.push(view);
+ });
+ return views;
 }
 export async function handleCanonicalPrivateMedia(request,env,{pageId,mediaId}={}) {
   if(request.method!=='GET'&&request.method!=='HEAD')return privateNotFound();

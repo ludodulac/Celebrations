@@ -571,3 +571,117 @@ test('private rich text keeps authored heading levels and inline formatting for 
   assert.deepEqual((await allowed.json()).blocks[0],blocks[0]);
  }finally{f.close()}
 });
+
+test('official member file delivery uses released page references and the same session and grants as page HTML',async()=>{
+ const {default:worker}=await import('../migration/cloudflare/production-worker.mjs');
+ const f=await setup();
+ try{
+  f.approve();
+  const pdf='11111111-2222-4333-8444-555555555555.pdf';
+  const image='22222222-3333-4444-8555-666666666666.jpg';
+  const draftFile='33333333-4444-4555-8666-777777777777.pdf';
+  const publicId='preparation-41';
+  const root=f.state.published.drafts['41'].pages[0];
+  root.blocks.push({id:'released-file',kind:'button',href:'/media/new/'+pdf,text:'Document membre',download:true});
+  f.state.drafts['41'].pages[0].blocks=[...root.blocks,{id:'draft-file',kind:'button',href:'/media/new/'+draftFile,text:'Pas publié'}];
+  f.state.published.drafts['41'].pages.push({id:publicId,group:'celebration',name:'Préparation',
+   visibility:'published',publicationStatus:'published',blocks:[
+   {id:'image-for-category',kind:'image',src:'/media/new/'+image,accessPolicy:policy}
+  ]});
+  let bytes=0;
+  const snapshotStore=f.env.EDITOR_BUCKET;
+  f.env.EDITOR_BUCKET={
+   async get(key){
+    if(key===EDITOR_SNAPSHOT_KEY)return snapshotStore.get(key);
+    const file=key.split('/').at(-1);
+    assert.ok([pdf,image].includes(file));
+    bytes++;
+    return {body:'SYNTHETIC',size:9,httpMetadata:{contentType:'application/octet-stream'}};
+   }
+  };
+  Object.assign(f.env,{MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',
+   MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',MEMBER_PAGE_READ_API_ENABLED:'true'});
+  const cookieToken='f'.repeat(64);
+  f.db.prepare('INSERT INTO celebrations_participant_sessions(token_hash,participant_email,expires_at) VALUES(?,?,?)')
+   .run(await sha256(cookieToken),EMAIL,new Date(Date.now()+3600000).toISOString());
+  const cookie={cookie:'__Host-celebrations_member='+cookieToken};
+  const get=(url,headers={},method='GET')=>worker.fetch(req('',url,method,headers),f.env);
+  const look=await get('/api/participant/space-page?pageId='+encodeURIComponent(ROOT),cookie);
+  assert.equal(look.status,200);
+  const model=await look.json();
+  const file=model.blocks.find(b=>b.id==='released-file');
+  assert.match(file.href,/^\/api\/participant\/page-file\//);
+  assert.equal(file.download,true);
+  assert.doesNotMatch(JSON.stringify(model),/editor-trials\/uploads/);
+  const anonymous=await get(file.href);
+  assert.equal(anonymous.status,404);
+  assert.equal(bytes,0);
+  const protectedPdf=await get(file.href+'&download=1',cookie);
+  assert.equal(protectedPdf.status,200);
+  assert.equal(await protectedPdf.text(),'SYNTHETIC');
+  assert.equal(protectedPdf.headers.get('content-type'),'application/pdf');
+  assert.match(protectedPdf.headers.get('cache-control'),/no-store/);
+  assert.match(protectedPdf.headers.get('content-disposition'),/^attachment/);
+  const memberBlocks=await get('/api/participant/celebration-blocks?celebration=41',cookie);
+  assert.equal(memberBlocks.status,200);
+  const blocks=(await memberBlocks.json()).pages.find(x=>x.id===publicId).blocks;
+  assert.equal(blocks.length,1);
+  assert.match(blocks[0].src,/celebration=41/);
+  const protectedImage=await get(blocks[0].src,cookie,'HEAD');
+  assert.equal(protectedImage.status,200);
+  assert.equal(protectedImage.headers.get('content-type'),'image/jpeg');
+  assert.equal(await protectedImage.text(),'');
+  assert.equal(bytes,2);
+
+  const draft=file.href.replace(pdf,draftFile);
+  assert.equal((await get(draft,cookie)).status,404);
+  const otherPage=file.href.replace(encodeURIComponent(ROOT),encodeURIComponent(INNER));
+  assert.equal((await get(otherPage,cookie)).status,404);
+  f.db.prepare('DELETE FROM celebrations_directory_person_types WHERE person_id=?').run(P);
+  assert.equal((await get(file.href,cookie)).status,404);
+  assert.equal((await get(blocks[0].src,cookie)).status,404);
+  f.db.prepare('DELETE FROM celebrations_directory_private_space_enrollments WHERE person_id=?').run(P);
+  f.db.prepare('DELETE FROM celebrations_directory_person_celebrations WHERE person_id=?').run(P);
+  assert.equal((await get(file.href,cookie)).status,404);
+  assert.equal(bytes,2,'no unauthorized object read');
+ }finally{f.close();}
+});
+
+test('Documents view lists only positively authorized published documents, once each',async()=>{
+ const {default:worker}=await import('../migration/cloudflare/production-worker.mjs');
+ const f=await setup();
+ try{
+  f.approve();
+  const file=(char,ext='pdf')=>'/media/new/'+char.repeat(8)+'-2222-4333-8444-555555555555.'+ext;
+  const block=(id,href,text,extra={})=>({id,kind:'button',href,text,...extra});
+  const pages=f.state.published.drafts['41'].pages;
+  pages[0].blocks.push(block('reserve-pdf',file('1'),'Document autorisé'));
+  pages[0].blocks.push(block('reserve-duplicate',file('1'),'Même fichier'));
+  pages[0].blocks.push(block('space-denied',file('2'),'Nom strictement réservé',
+   {accessPolicy:{mode:'SELECTED_TYPES',typeIds:[OTHER]}}));
+  pages[0].blocks.push(block('audio-excluded',file('3','mp3'),'Audio non listé'));
+  pages[0].blocks.push(block('third-party', 'https://files.example.test/else.pdf','Lien externe non reclassé'));
+  pages[0].blocks.push(block('public-known',file('4'),'Titre membre pour le même document public'));
+  f.state.drafts['41'].pages[0].blocks=[...pages[0].blocks,block('draft-only',file('5'),'Nom de brouillon')];
+  pages.push({id:'preparation-41',name:'Préparation',visibility:'published',group:'celebration',
+   blocks:[block('public-listed',file('4'),'Document public'),
+    block('category-document',file('6','docx'),'Document de catégorie',{accessPolicy:policy})]});
+  Object.assign(f.env,{MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',
+   MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',MEMBER_PAGE_READ_API_ENABLED:'true'});
+  const endpoint='/api/participant/page-documents?celebration=41';
+  assert.equal((await worker.fetch(req('',endpoint),f.env)).status,404);
+  const approved=await worker.fetch(req(TOKEN,endpoint),f.env);
+  assert.equal(approved.status,200);
+  assert.match(approved.headers.get('cache-control'),/private, no-store/);
+  const {documents}=await approved.json();
+  assert.deepEqual(documents.map(d=>d.name),['Document autorisé','Document de catégorie']);
+  assert.ok(documents.every(d=>/^\/api\/participant\/page-file\//.test(d.src)));
+  assert.equal(new URL(documents[0].src,SITE_URL).searchParams.get('pageId'),ROOT);
+  f.db.prepare('DELETE FROM celebrations_directory_person_types WHERE person_id=?').run(P);
+  assert.deepEqual(await (await worker.fetch(req(TOKEN,endpoint),f.env)).json(),{documents:[]});
+  const other=await worker.fetch(req(TOKEN,endpoint.replace('=41','=42')),f.env);
+  assert.equal(other.status,404);
+  assert.equal(f.reads.private,0,'listing does not read private file bytes');
+  assert.equal(f.reads.public,0,'listing does not read public file bytes');
+ }finally{f.close();}
+});
