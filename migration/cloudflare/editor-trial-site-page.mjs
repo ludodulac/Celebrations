@@ -111,6 +111,25 @@ body.is-splash-home .site-menu-bar .site-nav-title{
  letter-spacing:.008em!important;white-space:normal!important;
  overflow:visible!important
 }
+/* Direct member action, separate from the clickable home cover. */
+.home-member-connection{
+ box-sizing:border-box;min-height:44px;padding:8px 13px;
+ border:1px solid #526e64;border-radius:8px;background:#fff;color:#263747;
+ font:600 14px/1.2 system-ui,sans-serif;cursor:pointer
+}
+.home-member-connection:hover{background:#edf4f0}
+.home-member-connection:focus-visible{outline:2px solid #56786b;outline-offset:3px}
+body.is-splash-home .site-menu-bar.has-home-member-action:not(.has-nav-title){justify-content:flex-end}
+@media(min-width:701px){
+ body.is-splash-home .site-menu-bar.has-nav-title.has-home-member-action{
+  display:grid!important;grid-template-columns:1fr minmax(0,2fr) 1fr
+ }
+ body.is-splash-home .site-menu-bar.has-home-member-action .site-nav-title{grid-column:2!important}
+ body.is-splash-home .site-menu-bar.has-home-member-action .home-member-connection{grid-column:3;justify-self:end}
+}
+@media(max-width:700px){
+ body.is-splash-home .site-menu-bar.has-home-member-action .site-nav-title{flex:1 1 0!important;overflow-wrap:anywhere}
+}
 body.is-splash-home .footer{
  display:flex!important;justify-content:center;align-items:center;
  flex-wrap:wrap;gap:9px;margin:0 auto 18px;padding:15px 12px 21px;
@@ -347,7 +366,7 @@ export async function handleTrialSite(request,env){
 
 
  '<div class="site-menu-bar'+(navigation.title?' has-nav-title':'')+'"><div class="site-menu-group"><button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-haspopup="true" aria-controls="general-navigation">☰ Menu</button>'+
- '<nav id="general-navigation" class="general-navigation" aria-label="Pages hors célébration" hidden><button type="button" id="member-connection" class="general-tab" hidden>Connexion</button></nav></div>'+navigationHtml+'<div id="public-language-control" aria-label="Langues du site"></div></div>'+
+ '<nav id="general-navigation" class="general-navigation" aria-label="Pages hors célébration" hidden><button type="button" id="member-connection" class="general-tab" hidden>Connexion</button></nav></div>'+navigationHtml+'<div id="public-language-control" aria-label="Langues du site"></div><button type="button" class="home-member-connection" id="home-member-connection" hidden></button></div>'+
  '<nav class="celebration-shortcuts" id="celebration-shortcuts" aria-label="Célébration"></nav>'+
  '<nav class="steps" id="stage-navigation" aria-label="Pages de la célébration"></nav>'+
  '<main class="site-paper" id="site-paper"><div id="stage-main"></div></main>'+
