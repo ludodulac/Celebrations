@@ -1,6 +1,14 @@
 // Fixed visitor interface only. Editorial names, rich text and blocks never enter this catalogue.
 export const VISITOR_UI = {
  "fr": {
+  "Activation de votre compte": "Activation de votre compte",
+  "Réinitialisation du mot de passe": "Réinitialisation du mot de passe",
+  "Le lien reçu est incomplet. Ouvrez le lien entier ou demandez-en un nouveau.": "Le lien reçu est incomplet. Ouvrez le lien entier ou demandez-en un nouveau.",
+  "Se déconnecter et continuer": "Se déconnecter et continuer",
+  "Annuler": "Annuler",
+  "Un compte est déjà connecté dans ce navigateur. Déconnectez-le pour continuer avec ce lien.": "Un compte est déjà connecté dans ce navigateur. Déconnectez-le pour continuer avec ce lien.",
+  "Ce lien est invalide, expiré ou déjà utilisé. Si vous avez déjà créé votre mot de passe, connectez-vous. Sinon, demandez un nouveau lien.": "Ce lien est invalide, expiré ou déjà utilisé. Si vous avez déjà créé votre mot de passe, connectez-vous. Sinon, demandez un nouveau lien.",
+  "Vous êtes connecté. Aucune page n’est actuellement accessible à votre compte.": "Vous êtes connecté. Aucune page n’est actuellement accessible à votre compte.",
   "Choisir la langue": "Choisir la langue",
   "⌂ Accueil": "⌂ Accueil",
   "✧ Célébrations": "✧ Célébrations",
@@ -69,6 +77,14 @@ export const VISITOR_UI = {
   "Célébration introuvable": "Célébration introuvable"
  },
  "en": {
+  "Activation de votre compte": "Activate your account",
+  "Réinitialisation du mot de passe": "Reset your password",
+  "Le lien reçu est incomplet. Ouvrez le lien entier ou demandez-en un nouveau.": "The link is incomplete. Open the full link or request a new one.",
+  "Se déconnecter et continuer": "Sign out and continue",
+  "Annuler": "Cancel",
+  "Un compte est déjà connecté dans ce navigateur. Déconnectez-le pour continuer avec ce lien.": "An account is already signed in on this browser. Sign it out to continue with this link.",
+  "Ce lien est invalide, expiré ou déjà utilisé. Si vous avez déjà créé votre mot de passe, connectez-vous. Sinon, demandez un nouveau lien.": "This link is invalid, expired or has already been used. If you already created your password, sign in. Otherwise, request a new link.",
+  "Vous êtes connecté. Aucune page n’est actuellement accessible à votre compte.": "You are signed in. Your account has no accessible pages at the moment.",
   "Choisir la langue": "Choose language",
   "⌂ Accueil": "⌂ Home",
   "✧ Célébrations": "✧ Celebrations",

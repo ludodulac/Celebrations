@@ -112,6 +112,12 @@ body.is-splash-home .site-menu-bar .site-nav-title{
  overflow:visible!important
 }
 /* Direct member action, separate from the clickable home cover. */
+@media(min-width:701px){
+ body:not(.is-splash-home) .site-menu-bar.has-nav-title.has-home-member-action{
+  grid-template-columns:max-content minmax(0,1fr) max-content max-content
+ }
+ body:not(.is-splash-home) .site-menu-bar.has-nav-title.has-home-member-action .home-member-connection{grid-column:4}
+}
 .home-member-connection{
  box-sizing:border-box;min-height:44px;padding:8px 13px;
  border:1px solid #526e64;border-radius:8px;background:#fff;color:#263747;
