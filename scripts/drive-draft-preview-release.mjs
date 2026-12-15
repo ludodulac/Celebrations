@@ -3,7 +3,7 @@ import {writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 
-const previous='776ba21d-4bc3-43bd-a9cd-cd20d2ffc0a9',deployment='a356fcfb-930c-4136-9b32-da8d7952898b';
+const previous='776ba21d-4bc3-43bd-a9cd-cd20d2ffc0a9',deployment='3b779775-7788-4622-b638-a8e38f48f03d';
 const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
 assert.match(account??'',/^[a-f0-9]{32}$/);
 assert.ok(token?.length>=16);
