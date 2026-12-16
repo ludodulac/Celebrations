@@ -413,4 +413,12 @@ export const M031_COMPACT_LAYOUT_CSS = `
 @media(max-width:600px){
  .stage-editor.m031-compact .compact-media-info .file-actions .btn{min-height:42px}
 }
+
+.stage-editor.m031-compact .m031-rail-pages .general-page-row[data-celebration-drag-id]{
+ grid-template-columns:28px minmax(0,1fr) 12px 36px!important
+}
+.stage-editor.m031-compact .m031-rail-pages .general-page-row[data-celebration-drag-id]>.celebration-drag-handle{grid-column:1!important;grid-row:1!important}
+.stage-editor.m031-compact .m031-rail-pages .general-page-row[data-celebration-drag-id]>.item{grid-column:2!important;grid-row:1!important}
+.stage-editor.m031-compact .m031-rail-pages .general-page-row[data-celebration-drag-id]>.inline-page-state{grid-column:3!important;grid-row:1!important}
+.stage-editor.m031-compact .m031-rail-pages .general-page-row[data-celebration-drag-id]>.page-options{grid-column:4!important;grid-row:1!important}
 `;

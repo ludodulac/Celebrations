@@ -40,9 +40,17 @@ try{
    if(u.pathname==='/api/admin/editor-session')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
    if(request.method()==='POST'&&u.pathname==='/api/admin/private-editor'){
     const command=request.postDataJSON();
-    assert.deepEqual(command,{action:'move-celebration-page',celebration:'102',expectedRevision:1,
-     id:'mercredi-102',neighborId:'preparation-102',direction:-1});
-    orderWrites++;ordered.revision++;ordered.record.pages=[home,wed,prep];
+    if(orderWrites===0){
+     assert.deepEqual(command,{action:'move-celebration-page',celebration:'102',expectedRevision:1,
+      id:'mercredi-102',neighborId:'preparation-102',direction:-1});
+     ordered.record.pages=[home,wed,prep];
+    }else{
+     assert.deepEqual(command,{action:'move-celebration-page',celebration:'102',expectedRevision:2,
+      id:'preparation-102',neighborId:'accueil-celebration-102',before:true,
+      expectedOrder:[home.id,wed.id,prep.id]});
+     ordered.record.pages=[prep,home,wed];
+    }
+    orderWrites++;ordered.revision++;
     return route.fulfill({json:ordered});
    }
    if(request.method()!=='GET'){mutations++;return route.fulfill({status:405,json:{ok:false}});}
@@ -108,6 +116,23 @@ try{
   assert.deepEqual(await list.locator('[data-page-id]').evaluateAll(nodes=>nodes.map(x=>x.dataset.pageId)),
    ['accueil-celebration-102','mercredi-102','preparation-102']);
   assert.equal(orderWrites,1);
+  const grip=list.locator('[data-celebration-drag-id="preparation-102"] .celebration-drag-handle');
+  const top=list.locator('[data-celebration-drag-id="accueil-celebration-102"]');
+  await grip.scrollIntoViewIfNeeded();
+  const g=await grip.boundingBox(),t=await top.boundingBox();
+  assert.ok(g&&t);
+  const x=Math.round(g.x+g.width/2),y=Math.round(g.y+g.height/2);
+  const dx=Math.round(t.x+t.width/2),dy=Math.round(t.y+t.height/4);
+  if(width>1000){
+   await tab.mouse.move(x,y);await tab.mouse.down();await tab.mouse.move(dx,dy,{steps:10});await tab.mouse.up();
+  }else{
+   const cdp=await tab.context().newCDPSession(tab);
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:dx,y:dy}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  }
+  await tab.waitForFunction(sel=>document.querySelector(sel)?.querySelector('[data-page-id]')?.dataset.pageId==='preparation-102',selector);
+  assert.equal(orderWrites,2);
   assert.equal(mutations,0,'Navigation cannot publish, edit or change rights');
   assert.deepEqual(errors,[]);
   console.log('CELEBRATION_RAIL_BROWSER_PASS '+width);

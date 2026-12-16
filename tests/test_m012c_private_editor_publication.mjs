@@ -539,7 +539,18 @@ test('moving default and extra pages is order-only for public visitors and entit
   assert.doesNotMatch(JSON.stringify(visible),/samedi-41/);
   assert.deepEqual(await createCanonicalPrivateLoaders(f.env).authorizedCelebrationMenuOrder('41',[]),
    ['mercredi-41','accueil-celebration-41',extra]);
+  const expectedOrder=home.record.pages.map(p=>p.id);
+  const drag={action:'move-celebration-page',id:extra,neighborId:'mercredi-41',before:true,expectedOrder};
+  assert.equal((await f.send(drag,PART)).status,401);
+  assert.equal((await f.send({...drag,expectedOrder:expectedOrder.slice().reverse()})).status,409);
+  assert.equal((await f.send({...drag,visibility:'published'})).status,400);
+  const dropped=await f.send(drag);
+  assert.equal(dropped.status,200,JSON.stringify(dropped));
+  assert.deepEqual(publicSnapshot(f.state,'41').record.pages.map(p=>p.id),[extra,'mercredi-41','accueil-celebration-41']);
+  assert.deepEqual(f.state.drafts,before.drafts);
+  assert.deepEqual(f.state.published.drafts,before.published.drafts);
+  assert.equal(f.batches,batches);
   await f.send({action:'save',pages:[page('draft-page:new')]});
-  assert.deepEqual(publicSnapshot(f.state,'41').record.pages.map(p=>p.id),['mercredi-41','accueil-celebration-41',extra]);
+  assert.deepEqual(publicSnapshot(f.state,'41').record.pages.map(p=>p.id),[extra,'mercredi-41','accueil-celebration-41']);
  }finally{f.close()}
 });

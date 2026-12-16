@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adjacentCelebrationOrder,orderCelebrationPages} from '../migration/cloudflare/app/domain/celebration-page-order.mjs';
+import {adjacentCelebrationOrder,insertCelebrationPage,orderCelebrationPages} from '../migration/cloudflare/app/domain/celebration-page-order.mjs';
 import {celebrationStageNavigation} from '../migration/cloudflare/app/domain/member-visitor-navigation.mjs';
 
 test('new pages follow the saved order without changing their content',()=>{
@@ -41,4 +41,16 @@ test('editor offers only moves matching the canonical order while drafts synchro
  assert.equal(canMoveCelebrationPage(canonical,home.id,masked.id,1),true);
  assert.equal(canMoveCelebrationPage(canonical,masked.id,draft.id,1),true);
  assert.equal(canMoveCelebrationPage([draft,home,masked],masked.id,draft.id,1),false);
+});
+
+test('drag Programme directly before Mercredi; stale or foreign drops are rejected',()=>{
+ const ids=['accueil','libre','mercredi','jeudi','programme'];
+ const pages=ids.map(id=>({id,group:'celebration',visibility:id==='mercredi'?'draft':'published'}));
+ const move=(expected=ids,neighbor='mercredi',before=true)=>insertCelebrationPage(pages,ids,'programme',neighbor,before,expected);
+ assert.deepEqual(move(),['accueil','libre','programme','mercredi','jeudi']);
+ assert.deepEqual(move(ids,'libre',false),move());
+ assert.equal(move(ids.slice().reverse()),null);
+ assert.equal(move(ids,'autre-celebration'),null);
+ assert.deepEqual(pages.map(p=>p.id),ids);
+ assert.equal(pages[2].visibility,'draft');
 });

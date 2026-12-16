@@ -8,7 +8,7 @@ import {celebrationCycle,validateNewCelebrationVersion,celebrationVersionKey} fr
 import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslation,setCelebrationSpaceTranslation} from '../domain/editor-localization.mjs';
 import {loadSevenStageContent} from '../../editor-demo-preparation-page.mjs';
 import {missingCelebrationPages,celebrationStageOf} from '../domain/celebration-standard-pages.mjs';
-import {orderCelebrationPages,adjacentCelebrationOrder} from '../domain/celebration-page-order.mjs';
+import {orderCelebrationPages,adjacentCelebrationOrder,insertCelebrationPage} from '../domain/celebration-page-order.mjs';
 import {managedPage} from '../security/private-editor-boundary.mjs';
 import {acknowledgePrivateRelease,privateReleaseReady,validCelebrationId} from '../persistence/private-release-fence.mjs';
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -546,7 +546,7 @@ export async function handlePrivateEditorCommand(request,env){
   if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version','rename-menu','move-celebration-page'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction','before','expectedOrder']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -569,10 +569,14 @@ export async function handlePrivateEditorCommand(request,env){
    return reply({...readResult(state,cid),privateReleaseReady:true});
   }
   if(b.action==='move-celebration-page'){
-   if(!stable(b.id)||!stable(b.neighborId)||![-1,1].includes(b.direction))invalid();
+   const insertion=own(b,'expectedOrder')||own(b,'before');
+   if(!stable(b.id)||!stable(b.neighborId)||(insertion
+     ?own(b,'direction')||typeof b.before!=='boolean'||!Array.isArray(b.expectedOrder)||!b.expectedOrder.every(stable)
+     :![-1,1].includes(b.direction)))invalid();
    const pub=state.published;
-   const order=adjacentCelebrationOrder(state.drafts[cid]?.pages,pub.celebrationPageOrder?.[cid],
-    b.id,b.neighborId,b.direction);
+   const pages=state.drafts[cid]?.pages,previous=pub.celebrationPageOrder?.[cid];
+   const order=insertion?insertCelebrationPage(pages,previous,b.id,b.neighborId,b.before,b.expectedOrder)
+    :adjacentCelebrationOrder(pages,previous,b.id,b.neighborId,b.direction);
    if(!order)conflict();
    (pub.celebrationPageOrder??={})[cid]=order;
    // This is navigation metadata only, not a new private-release epoch.

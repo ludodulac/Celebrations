@@ -2962,7 +2962,7 @@ async function changePageMenuLabel(p){
   status.textContent='✓ Nom du menu modifié, sans changer le titre, le contenu ni les droits de la page.';
  }catch(error){siteNotice('Nom du menu conservé en brouillon : '+(error.message||error));render()}
 }
-async function moveCelebrationPage(pageId,neighborId,direction){
+async function moveCelebrationPage(pageId,neighborId,placement){
  if(privateBusy||sharedMovePending||!privateCatalogue)return;
  if(dirty||db._serverPending||serverSaving){
   siteNotice('Enregistrez d’abord les modifications en cours.');
@@ -2970,7 +2970,7 @@ async function moveCelebrationPage(pageId,neighborId,direction){
  }
  privateBusy=true;let moved=false;
  try{
-  privateCatalogue=await memberPanel.commandContent('move-celebration-page',{id:pageId,neighborId,direction});
+  privateCatalogue=await memberPanel.commandContent('move-celebration-page',{id:pageId,neighborId,...placement});
   // Do not reload or close the editor: moving a row does not edit its page.
   moved=true;
  }catch(error){
@@ -2978,6 +2978,60 @@ async function moveCelebrationPage(pageId,neighborId,direction){
   try{await refreshPrivateCatalogue();}catch{}
  }finally{privateBusy=false;render();}
  if(moved)status.textContent='✓ Ordre des pages enregistré.';
+}
+function attachCelebrationDrag(handle,list,origin,expectedOrder){
+ handle.addEventListener('pointerdown',start=>{
+  if(start.button!==0||!start.isPrimary)return;
+  if(privateBusy||sharedMovePending||dirty||db._serverPending||serverSaving){
+   siteNotice('Enregistrez d’abord les modifications en cours.');
+   return;
+  }
+  start.preventDefault();
+  handle.setPointerCapture(start.pointerId);
+  let target=null,before=false,dragged=false,frame=0,lastX=start.clientX,lastY=start.clientY;
+  const clear=()=>{target?.classList.remove('celebration-drop-before','celebration-drop-after');target=null};
+  const paint=()=>{
+   clear();
+   const row=document.elementFromPoint(lastX,lastY)?.closest('.general-page-row[data-celebration-drag-id]');
+   if(!row||row===origin||!list.contains(row))return;
+   const box=row.getBoundingClientRect();
+   before=lastY<box.top+box.height/2;
+   target=row;target.classList.add(before?'celebration-drop-before':'celebration-drop-after');
+  };
+  const scrollParent=(()=>{
+   for(let p=list;p;p=p.parentElement)if(/auto|scroll/.test(getComputedStyle(p).overflowY)&&p.scrollHeight>p.clientHeight)return p;
+   return document.scrollingElement;
+  })();
+  const animate=()=>{
+   if(!dragged||!list.isConnected)return;
+   const bounds=scrollParent===document.scrollingElement?{top:0,bottom:innerHeight}:scrollParent.getBoundingClientRect();
+   const step=lastY<bounds.top+32?-8:lastY>bounds.bottom-32?8:0;
+   if(step)scrollParent.scrollTop+=step;
+   paint();frame=requestAnimationFrame(animate);
+  };
+  const update=event=>{
+   if(event.pointerId!==start.pointerId)return;
+   lastX=event.clientX;lastY=event.clientY;
+   if(!dragged&&Math.hypot(lastX-start.clientX,lastY-start.clientY)>5){
+    dragged=true;origin.classList.add('celebration-dragging');animate();
+   }
+   if(dragged)paint();
+  };
+  const finish=event=>{
+   if(event.pointerId!==start.pointerId)return;
+   if(event.type==='pointerup')update(event);
+   const id=event.type==='pointerup'&&dragged?target?.dataset.celebrationDragId:null;
+   cancelAnimationFrame(frame);clear();origin.classList.remove('celebration-dragging');
+   for(const name of ['pointerup','pointercancel','lostpointercapture'])handle.removeEventListener(name,finish);
+   handle.removeEventListener('pointermove',update);
+   const movingId=origin.dataset.celebrationDragId;
+   const at=expectedOrder.indexOf(movingId),destination=expectedOrder.indexOf(id);
+   if(id&&destination!==at+(before?1:-1))
+    moveCelebrationPage(movingId,id,{before,expectedOrder});
+  };
+  handle.addEventListener('pointermove',update);
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(name,finish);
+ });
 }
 function attachPagePublicationControls(list,group,navigation){
  if(!IS_STAGE||preview)return;
@@ -3012,9 +3066,18 @@ function attachPagePublicationControls(list,group,navigation){
   actions.append(publicationActions('page',p,{selectPage}));
   if(group==='celebration'){
    const at=navigation.findIndex(entry=>entry.page.id===p.id);
+   const expectedOrder=navigation.map(entry=>entry.page.id);
+   const canonical=(privateCatalogue?.record?.pages||[]).filter(page=>page.group==='celebration').map(page=>page.id);
+   if(canonical.length>1&&canonical.length===expectedOrder.length&&canonical.every((id,i)=>id===expectedOrder[i])){
+    row.dataset.celebrationDragId=p.id;
+    const handle=n('span','celebration-drag-handle','⠿');
+    handle.title='Faire glisser la page '+p.name;
+    handle.setAttribute('aria-hidden','true');
+    row.prepend(handle);attachCelebrationDrag(handle,list,row,expectedOrder);
+   }
    for(const [label,direction] of [['Monter',-1],['Descendre',1]]){
     const neighbor=navigation[at+direction]?.page;
-    const move=b(label,()=>moveCelebrationPage(p.id,neighbor?.id,direction),'sm');
+    const move=b(label,()=>moveCelebrationPage(p.id,neighbor?.id,{direction}),'sm');
     const canMove=editorPageModel.canMoveCelebrationPage(privateCatalogue?.record?.pages,p.id,neighbor?.id,direction);
     move.disabled=privateBusy||!canMove;
     if(neighbor&&privateCatalogue&&!canMove)actions.append(n('small','page-options-protected',

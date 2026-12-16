@@ -15,3 +15,14 @@ export function adjacentCelebrationOrder(pages,previous,id,neighbor,direction){
  [ids[a],ids[b]]=[ids[b],ids[a]];
  return ids;
 }
+
+// A drag is an atomic insertion against the exact order seen by the editor.
+export function insertCelebrationPage(pages,previous,id,neighbor,before,expectedOrder){
+ const ids=orderCelebrationPages((pages||[]).filter(p=>p.group==='celebration'),previous).map(p=>p.id);
+ if(typeof before!=='boolean'||id===neighbor||new Set(ids).size!==ids.length||
+    !ids.includes(id)||!ids.includes(neighbor)||!Array.isArray(expectedOrder)||
+    expectedOrder.length!==ids.length||ids.some((v,i)=>v!==expectedOrder[i]))return null;
+ const result=ids.filter(v=>v!==id);
+ result.splice(result.indexOf(neighbor)+(before?0:1),0,id);
+ return result;
+}
