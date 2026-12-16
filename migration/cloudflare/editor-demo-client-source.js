@@ -247,7 +247,7 @@ async function importFiles(files){
   }
   status.textContent=(success?'✓ '+success+' fichier(s) conservé(s) sur le serveur. ':'')+
    (failures.length?'❌ '+failures.length+' échec(s) : '+failures.join(' ; '):'');
-  if(success&&tab==='media'){mediaCategory='all';mediaSearch='';mediaCelebrationFilter='all';mediaPageFilter='all';mediaSort='recent';}
+  if(success&&tab==='media'){mediaCategory='all';mediaSearch='';mediaCelebrationFilter='all';mediaPageFilter='all';}
   mediaUploadFeedback(failures.length?0:100,status.textContent);
   render();return;
  }
@@ -3796,13 +3796,13 @@ function media(){
   }
   pageSelect.value=mediaPageFilter;
  };
- refreshPages();pageField.append(pageSelect);filterRow.append(celebrationField,pageField);const filters=n('details','media-filters');filters.append(n('summary','','Filtres et tri'),filterRow);filters.open=mediaCelebrationFilter!=='all'||mediaPageFilter!=='all';w.append(filters);
+ refreshPages();pageField.append(pageSelect);filterRow.append(celebrationField,pageField);const filters=n('details','media-filters');filters.append(n('summary','','Filtres'),filterRow);filters.open=mediaCelebrationFilter!=='all'||mediaPageFilter!=='all';w.append(filters);
  const sorting=n('label','audio-type-upload-selector','Trier : '),sort=n('select');
  sort.setAttribute('aria-label','Trier les fichiers de la médiathèque');
  for(const [key,label] of [['name','Nom A → Z'],['recent','Date : récent d’abord'],['oldest','Date : ancien d’abord']]){
   const o=n('option','',label);o.value=key;sort.append(o);
  }
- sort.value=mediaSort;sort.onchange=()=>{mediaSort=sort.value;render()};sorting.append(sort);filters.append(sorting);
+ sort.value=mediaSort;sorting.append(sort);searchTools.append(sorting);
  const cards=n('div','cards compact-media-library');
  const filterCards=()=>{
   const query=mediaSearch.trim().toLocaleLowerCase('fr');let visible=0;
@@ -3950,10 +3950,14 @@ function media(){
   cards.append(compactLibraryCard(card));
  }
  // Visual sorting only: no storage URL, page or publication is changed.
- for(const card of [...cards.children].sort((a,b)=>mediaSort==='name'?
-  (a._sortName||'').localeCompare(b._sortName||'','fr',{numeric:true}):
-  mediaSort==='recent'?(b._sortDate||'').localeCompare(a._sortDate||''):
-  (a._sortDate||'').localeCompare(b._sortDate||'')))cards.append(card);
+ const sortCards=()=>{
+  const byName=(a,b)=>(a._sortName||'').localeCompare(b._sortName||'','fr',{numeric:true,sensitivity:'base'});
+  const byDate=(a,b)=>(a._sortDate||'').localeCompare(b._sortDate||'');
+  for(const card of [...cards.children].sort((a,b)=>mediaSort==='name'?byName(a,b):
+   (mediaSort==='recent'?byDate(b,a):byDate(a,b))||byName(a,b)))cards.append(card);
+ };
+ sort.onchange=()=>{mediaSort=sort.value;sortCards()};
+ sortCards();
  const empty=n('p','hint','Aucun fichier ne correspond à votre recherche.');w.append(cards,empty);filterCards();
  if(mediaCategory==='audios'&&window.__STAGING_AUDIO__&&!LIVE_MEDIA_UPLOAD_HOST){
   const details=n('details','audio-import-section'),summary=n('summary','','Importer MP3 / WAV');

@@ -49,6 +49,8 @@ try{
     return json({ok:true,revision,hiddenMediaUrls:archived?[OLD_SRC]:[],items:[
      ...(!deleted?[{id:ID,type:'image',src:SRC,name:'Illustration inutilisée',source:'uploaded',
       general:false,publicLink,canDelete:!publicLink,uses:[]}]:[]),
+     ...['Église 10','abbaye','Eglise 2'].map((name,i)=>({id:'image|/media/new/sort-'+i+'.jpg',type:'image',
+      src:'/media/new/sort-'+i+'.jpg',name,source:'uploaded',createdAt:'2026-01-0'+(i+1),uses:[]})),
      ...(!archived?[{id:OLD_ID,type:'pdf',src:OLD_SRC,name:'Ancien document.pdf',
       source:'historical',canDelete:false,uses:[]}]:[])
     ]});
@@ -84,6 +86,23 @@ try{
   await page.locator('[data-tab="media"]').click();
   const card=page.locator('.global-media-card').filter({hasText:'Illustration inutilisée'});
   await card.waitFor({state:'visible'});
+  await page.locator('[data-file-category="images"]').click();
+  const sorter=page.getByLabel('Trier les fichiers de la médiathèque');
+  assert.equal(await sorter.isVisible(),true,'sorting is visible without opening filters');
+  const titles=()=>page.locator('.compact-media-library h3').allTextContents();
+  assert.deepEqual((await titles()).filter(x=>/^(abbaye|[ÉE]glise)/.test(x)),['Eglise 2','abbaye','Église 10']);
+  await sorter.selectOption('name');
+  assert.deepEqual((await titles()).filter(x=>/^(abbaye|[ÉE]glise)/.test(x)),['abbaye','Eglise 2','Église 10']);
+  await page.getByRole('searchbox').fill('illustration inutilisée');
+  assert.equal(await card.isVisible(),true);
+  assert.equal(await page.locator('.compact-media-library .card:visible').count(),1);
+  await page.getByRole('searchbox').fill('');
+  await page.locator('[data-tab="pages"]').click();
+  await page.locator('[data-tab="media"]').click();
+  assert.equal(await sorter.inputValue(),'name');
+  await page.locator('[data-file-category=all]').click();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'media sort must fit on small screens');
+
   const rect=await card.boundingBox(),thumb=await card.locator('.library-thumb').boundingBox();
   assert.ok(rect.height<190,'Compact card height: '+rect.height);
   assert.ok(thumb.width>=66&&thumb.height>=48&&thumb.height<=80,'Recognizable compact thumbnail: '+JSON.stringify(thumb));
@@ -136,7 +155,8 @@ try{
   assert.ok((await page.locator('.admin-dialog').innerText()).includes('Êtes-vous sûr de vouloir supprimer'));
   assert.equal(deleteCount,0,'Delete must wait for user confirmation');
   await page.locator('.admin-dialog button.primary').click();
-  await page.waitForFunction(()=>document.querySelectorAll('.global-media-card').length===0);
+  await card.waitFor({state:'detached'});
+  assert.equal(await page.locator('.global-media-card').count(),3,'other sorted images stay in the library');
   assert.equal(deleteCount,1);
   assert.equal(deleted,true);
   assert.equal(writeCount,0,'Rendering the library must not change sharing permissions');
