@@ -3,7 +3,7 @@ import {writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 
-const previous='c8961080-c79a-478f-8148-f6999c320b12',deployment='946cf6d8-8aff-4180-adc6-10596775c496';
+const previous='c8961080-c79a-478f-8148-f6999c320b12',deployment='53eb388b-cc99-43b6-a2d2-ec5c7a7beb76';
 const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
 assert.match(account??'',/^[a-f0-9]{32}$/);
 assert.ok(token?.length>=16);
@@ -45,7 +45,7 @@ async function smoke(checkNew=false){
     const res=await fetch(url,{headers:{'cache-control':'no-cache'},signal:AbortSignal.timeout(13000)});
     const html=res.status===200?await res.text():'';
     const csp=res.headers.get('content-security-policy')||'';
-    valid=/frame-src[^;]* https:\/\/drive\.google\.com(?: |;|$)/.test(csp)&&html.includes('Ouvrir dans Google Drive')&&html.includes('function siteVideoInfo')&&html.includes('/api/participant/page-documents')&&html.includes('Mes documents')&&html.includes('id="home-member-connection" hidden')&&html.includes('const showHomeMemberAction=isHomePage&&memberLoginVisible')&&
+    valid=/frame-src[^;]* https:\/\/drive\.google\.com(?: |;|$)/.test(csp)&&html.includes('Ouvrir dans Google Drive')&&html.includes('function siteVideoInfo')&&html.includes('/api/participant/page-documents')&&html.includes('Mes documents')&&html.includes('id="home-member-connection" hidden')&&html.includes('const showHomeMemberAction=memberLoginVisible&&(isHomePage||listing||unpublished&&!inMemberStage)')&&
      html.includes('id="member-connection"')&&html.includes('data-member-login-visible="1"');
     if(!valid){console.log('Public edge pending',domain,i,res.status);await delay(4000)}
    }
