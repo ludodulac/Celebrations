@@ -77,8 +77,13 @@ test('M020-D — activation, session cookie, two celebrations, reset and immedia
   assert.equal(activation.email,MAIL);
   assert.equal(f.sqlite.prepare('SELECT token_hash FROM celebrations_member_email_tokens').get().token_hash,hash(activation.token));
   assert.ok(!JSON.stringify(f.sqlite.prepare('SELECT * FROM celebrations_member_email_tokens').get()).includes(activation.token));
-  let response=await f.request({action:'finish_activation',...activation,password_salt:'b'.repeat(64),password_proof:proof(oldPassword,'b'.repeat(64))});
+  const noQuestion={token:activation.token,email:MAIL,password_salt:'b'.repeat(64),password_proof:proof(oldPassword,'b'.repeat(64))};
+  assert.equal((await f.request({action:'finish_activation',...noQuestion})).status,400);
+  const {question_1,answer_1_salt,answer_1_proof}=activation;
+  let response=await f.request({action:'finish_activation',...noQuestion,question_1,answer_1_salt,answer_1_proof});
   assert.equal(response.status,200,await response.text());
+  const saved=f.sqlite.prepare('SELECT question_1,question_2,answer_2_salt,answer_2_hash FROM celebrations_participants WHERE email=?').get(MAIL);
+  assert.deepEqual(Object.values(saved),['first_school',null,null,null]);
   assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'active');
   response=await f.request({action:'finish_activation',...activation,password_salt:'c'.repeat(64),password_proof:proof('otherpassword','c'.repeat(64))});
   assert.equal(response.status,400,'one time activation token cannot be replayed');

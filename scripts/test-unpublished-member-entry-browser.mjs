@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
 import worker from '../migration/cloudflare/production-worker.mjs';
-import {inviteMember} from '../migration/cloudflare/member-account-api.mjs';
+import {inviteMember,resetMemberPassword} from '../migration/cloudflare/member-account-api.mjs';
 
 const origin='https://ronde-des-archanges-universelle.eu';
 const password='Only-for-this-isolated-browser-test!26';
@@ -40,7 +40,10 @@ const setup=()=>{
   EDITOR_D1_CHALLENGE_SECRET:'Synthetic-local-member-login-secret-only',
   EDITOR_BUCKET:{async get(key){return key==='editor-trials/server-drafts-v1.json'?
    {etag:'fixture',body:true,text:async()=>JSON.stringify(state)}:null;}}};
- return {sqlite,env,async invite(number){
+ return {sqlite,env,async issueReset(email){
+  const {person_id}=sqlite.prepare('SELECT person_id FROM celebrations_member_invitation_bindings WHERE participant_email=?').get(email);
+  return resetMemberPassword(DB,person_id,'isolated-admin@example.invalid');
+ },async invite(number){
   const person='person:550e8400-e29b-41d4-a716-4466554400'+String(number).padStart(2,'0');
   const account='fixture-'+number+'@example.invalid';
   sqlite.prepare('INSERT INTO celebrations_directory_people(id,email_normalized) VALUES(?,?)').run(person,account);
@@ -58,10 +61,9 @@ const goto=async(page,url)=>{
 const fillActivation=async page=>{
  await page.getByLabel('Nouveau mot de passe',{exact:true}).fill(password);
  await page.getByLabel('Confirmer le mot de passe',{exact:true}).fill(password);
- await page.getByLabel('Question 1',{exact:true}).selectOption('first_school');
- await page.getByLabel('Question 2',{exact:true}).selectOption('dream_destination');
- await page.getByPlaceholder('Réponse 1',{exact:true}).fill('première fictive');
- await page.getByPlaceholder('Réponse 2',{exact:true}).fill('seconde fictive');
+ assert.equal(await page.locator('.member-activation select').count(),1);
+ await page.getByLabel('Question de sécurité',{exact:true}).selectOption('first_school');
+ await page.getByLabel('Votre réponse',{exact:true}).fill('réponse fictive');
  await page.getByRole('button',{name:'Enregistrer mon mot de passe',exact:true}).click();
 };
 const doLogin=async(page,invited)=>{
@@ -108,8 +110,15 @@ try{
   await goto(page,manualLink(first));
   assert.equal(new URL(page.url()).hash,'');
   await page.getByRole('heading',{name:'Activation de votre compte',exact:true}).waitFor();
+  for (const control of await page.locator('.member-activation input, .member-activation select, .member-activation button').all()){
+   assert.ok((await control.boundingBox()).height>=48);
+   assert.ok(await control.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  if(process.env.ACTIVATION_SCREENSHOTS)await page.screenshot({path:process.env.ACTIVATION_SCREENSHOTS+'/'+width+'.png',fullPage:true});
   await fillActivation(page);
   await page.getByText('Mot de passe enregistré. Vous pouvez vous connecter.',{exact:true}).waitFor();
+  assert.deepEqual(Object.values(fixture.sqlite.prepare('SELECT question_1,question_2,answer_2_salt,answer_2_hash FROM celebrations_participants WHERE email=?').get(first.email)),['first_school',null,null,null]);
   assert.equal(await page.context().cookies().then(x=>x.some(c=>c.name==='__Host-celebrations_member')),false);
   for(const address of [first.email,'unknown-browser-fixture@example.invalid']){
    await page.getByLabel('Adresse e-mail',{exact:true}).fill(address);
@@ -143,6 +152,14 @@ try{
    await goto(page,manualLink(unusable));await fillActivation(page);
    await page.getByText(/^Ce lien est invalide, expiré ou déjà utilisé[.]/).waitFor();
   }
+  const reset=await fixture.issueReset(first.email);
+  await goto(page,manualLink(reset).replace('#activate=','#reset='));
+  await page.getByLabel('Nouveau mot de passe',{exact:true}).fill(password);
+  await page.getByLabel('Confirmer le mot de passe',{exact:true}).fill(password);
+  assert.equal(await page.locator('.member-activation select').count(),0);
+  await page.getByRole('button',{name:'Enregistrer mon mot de passe',exact:true}).click();
+  await page.getByText('Mot de passe enregistré. Vous pouvez vous connecter.',{exact:true}).waitFor();
+  await doLogin(page,first);
   await goto(page,origin+'/?page=member-area#activate=incomplet');
   await page.getByRole('alert').getByText(/lien reçu est incomplet/).waitFor();
   assert.equal(new URL(page.url()).hash,'');
