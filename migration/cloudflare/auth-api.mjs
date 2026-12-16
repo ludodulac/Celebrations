@@ -3,7 +3,7 @@
 // Workers production WebCrypto rejects PBKDF2 >100k iterations; the original
 // Supabase credentials require 180k. The supported Node crypto API is used
 // as a separate runtime path, preserving the original 180k password format.
-import {pbkdf2 as nodePbkdf2} from "node:crypto";
+import {createHmac,pbkdf2 as nodePbkdf2} from "node:crypto";
 const encoder=new TextEncoder();
 const hex=bytes=>[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("");
 export async function sha256(value){return hex(await crypto.subtle.digest("SHA-256",encoder.encode(value)))}
@@ -19,6 +19,20 @@ const result=(body,status=200)=>new Response(JSON.stringify(body),{status,header
 const token=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
 const email=v=>String(v||"").trim().toLowerCase();
 const now=()=>new Date().toISOString();
+const retiredPublicAccountActions=new Set([
+ "participant_status","participant_register","participant_register_derived",
+ "recovery_questions","recover_password","recover_password_derived"
+]);
+const loginDenied=()=>result({ok:false,error:"Identifiants incorrects"},401);
+const activeDerivedSalt=row=>row?.password_hash&&row.password_salt?.startsWith("client180:")?
+ row.password_salt.slice(10):null;
+function memberDecoySalt(env,e){
+ // Namespace the HMAC separately from editor challenges. The key stays server-side.
+ const secret=env.EDITOR_D1_CHALLENGE_SECRET||env.ADMIN_PASSWORD_HASH;
+ if(typeof secret!=="string"||secret.length<32)return null;
+ return createHmac("sha256",secret).update("celebrations-member-login-salt-v1\0").update(e).digest("hex");
+}
+
 async function readSessionRow(db,raw,admin=false){
  if(typeof raw!=="string"||raw.length<32)return null;
  const table=admin?"celebrations_admin_sessions":"celebrations_participant_sessions";
@@ -80,9 +94,9 @@ export async function handleAuth(request,env){
  const action=String(b.action||"");
  // M021-A: no synthetic test identity may ever authenticate on the official domain.
  // Defense in depth, even if an isolated D1 backup were mistakenly re-bound.
- const hostname=new URL(request.url).hostname;
- if(['ronde-des-archanges-universelle.eu',
-      'www.ronde-des-archanges-universelle.eu'].includes(hostname) &&
+ const official=['ronde-des-archanges-universelle.eu',
+  'www.ronde-des-archanges-universelle.eu'].includes(new URL(request.url).hostname);
+ if(official&&
     action.startsWith('participant_') &&
     /^m021-[0-9a-f]{32}@test[.]invalid$/.test(email(b.email)))
    return result({ok:false,error:'Compte indisponible'},403);
@@ -91,6 +105,8 @@ export async function handleAuth(request,env){
   // historical hashes require 180k; the browser computes this unchanged.
   // D1 stores SHA256(PBKDF2_180k), NOT the replayable browser proof.
   // Never transmit the raw password or recovery answer to this endpoint.
+  if(official&&retiredPublicAccountActions.has(action))
+   return result({ok:false,error:"Contactez votre administrateur pour obtenir un lien personnel."},400);
   const proof=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
   const salt=v=>typeof v==="string"&&/^[a-f0-9]{32,128}$/.test(v);
   if(action==="admin_salt"){
@@ -99,11 +115,15 @@ export async function handleAuth(request,env){
   }
   if(action==="participant_begin"){
    const e=email(b.email);
-   if(!validEmail(e)||await blocked(env.DB,"participant:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
+   if(!validEmail(e)||await blocked(env.DB,"participant:"+e))return loginDenied();
    const row=await env.DB.prepare("SELECT password_salt,password_hash FROM celebrations_participants WHERE email=?").bind(e).first();
-   if(!row?.password_hash||!row.password_salt?.startsWith("client180:"))
-    return result({ok:false,error:"Compte indisponible"},404);
-   return result({ok:true,salt:row.password_salt.slice(10)});
+   if(!official){
+    const legacySalt=activeDerivedSalt(row);
+    return legacySalt?result({ok:true,salt:legacySalt}):result({ok:false,error:"Compte indisponible"},404);
+   }
+   const decoy=memberDecoySalt(env,e);
+   if(!decoy)return result({ok:false,error:"Connexion momentanément indisponible"},503);
+   return result({ok:true,salt:activeDerivedSalt(row)||decoy});
   }
   if(action==="admin_login_derived"){
    if(!env.ADMIN_PASSWORD_HASH||!env.ADMIN_PASSWORD_SALT||!proof(b.password_proof))
@@ -118,11 +138,12 @@ export async function handleAuth(request,env){
   if(action==="participant_login_derived"){
    const e=email(b.email);
    if(!validEmail(e)||!proof(b.password_proof)||await blocked(env.DB,"participant:"+e))
-    return result({ok:false,error:"Identifiants incorrects"},401);
+    return loginDenied();
    const row=await env.DB.prepare("SELECT password_salt,password_hash FROM celebrations_participants WHERE email=?").bind(e).first();
-   if(!row?.password_salt?.startsWith("client180:")||
-      !equal(await sha256(b.password_proof),row.password_hash)){
-    await failure(env.DB,"participant:"+e);return result({ok:false,error:"Identifiants incorrects"},401);
+   const computed=await sha256(b.password_proof);
+   const matched=equal(computed,row?.password_hash||"0".repeat(64));
+   if(!activeDerivedSalt(row)||!matched){
+    await failure(env.DB,"participant:"+e);return loginDenied();
    }
    await reset(env.DB,"participant:"+e);
    const raw=token(),expires=new Date(Date.now()+30*24*3600*1000).toISOString();

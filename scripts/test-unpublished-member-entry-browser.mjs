@@ -37,6 +37,7 @@ const setup=()=>{
  }};
  const env={DB,MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:new URL(origin).hostname,
   MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',MEMBER_PAGE_READ_API_ENABLED:'true',
+  EDITOR_D1_CHALLENGE_SECRET:'Synthetic-local-member-login-secret-only',
   EDITOR_BUCKET:{async get(key){return key==='editor-trials/server-drafts-v1.json'?
    {etag:'fixture',body:true,text:async()=>JSON.stringify(state)}:null;}}};
  return {sqlite,env,async invite(number){
@@ -110,6 +111,12 @@ try{
   await fillActivation(page);
   await page.getByText('Mot de passe enregistré. Vous pouvez vous connecter.',{exact:true}).waitFor();
   assert.equal(await page.context().cookies().then(x=>x.some(c=>c.name==='__Host-celebrations_member')),false);
+  for(const address of [first.email,'unknown-browser-fixture@example.invalid']){
+   await page.getByLabel('Adresse e-mail',{exact:true}).fill(address);
+   await page.getByLabel('Mot de passe',{exact:true}).fill('incorrect-fixture-password');
+   await page.getByRole('button',{name:'Se connecter',exact:true}).click();
+   await page.getByText('Adresse e-mail ou mot de passe incorrect. Si votre accès n’est pas encore activé, utilisez votre lien d’invitation.',{exact:true}).waitFor();
+  }
   await doLogin(page,first);
   await goto(page,manualLink(second).replace('?page=member-area',''));
   assert.equal(new URL(page.url()).hash,'');
