@@ -124,3 +124,13 @@ test('Desktop top margin is independent of order and the other column',()=>{
  assert.deepEqual(section.columnTopMargins,[21,32]);
  assert.deepEqual(section.columns[1].map(x=>x.id),['title','para']);
 });
+
+test('Conference preset makes editable ordinary columns with image, title, text and video',()=>{
+ let i=0;
+ const {section,selectedIndex}=model.createResourcePreset('conference','section',kind=>model.createContent(kind,String(++i),starter));
+ assert.equal(section.layout,'columns');
+ assert.deepEqual(section.columns.map(column=>column.map(item=>item.kind)),[['image'],['heading','text','video']]);
+ assert.equal(selectedIndex,1);
+ assert.equal(section.presentation,undefined);
+ assert.equal(new Set([section.id,...section.columns.flat().map(item=>item.id)]).size,5);
+});

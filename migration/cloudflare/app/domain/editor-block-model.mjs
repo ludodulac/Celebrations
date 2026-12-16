@@ -20,6 +20,10 @@ export function createBlockModel(){
  }
  function createResourcePreset(kind,id,create){
   let columns,layout,presentation;
+  if(kind==='conference'){
+   const section=createSection(id,'columns',[[create('image')],[create('heading'),create('text'),create('video')]]);
+   return {section,selectedIndex:1};
+  }
   if(kind==='video'){
    presentation='video';layout='single';columns=[[create('heading'),create('video')],[]];
   }else if(kind==='documents'){

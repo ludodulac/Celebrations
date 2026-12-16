@@ -2610,6 +2610,7 @@ function sectionMenu(p,index){
              b('Deux colonnes',()=>addSection(p,index,'columns'),'sm'),
              b('Ressource : image + document',()=>addResourcePreset(p,index,'resource'),'sm'),
              b('Vidéo : titre + lecteur',()=>addResourcePreset(p,index,'video'),'sm'),
+             b('Conférence : image, texte et vidéo',()=>addResourcePreset(p,index,'conference'),'sm'),
              b('Lecteur audio',()=>{
               const audio=createContent('audio');
               const section=editorBlockModel.createSection(uniqueBlockId(),'single',[[audio],[]]);
