@@ -66,3 +66,4 @@ jobs:
       - name: Restore the previous version if a production check fails
         if: ${{ always() && failure() }}
         run: node scripts/conference-preset-release.mjs rollback
+# Approved conference preset: code-only release.
