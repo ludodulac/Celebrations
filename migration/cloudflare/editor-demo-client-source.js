@@ -1158,7 +1158,8 @@ function editorFormatToolbar(x,z,box,legacyType='p'){
  };
  color.addEventListener('input',()=>{if(colourOpen)apply('color',color.value,{keepFocus:true})});
  color.addEventListener('change',()=>{if(colourOpen)apply('color',color.value,{keepFocus:true});finishColour()});
- color.addEventListener('blur',()=>queueMicrotask(finishColour));
+ // Native colour dialogs may blur the input before dispatching its final change.
+ // Keep the range until change or explicit dismissal by the editor toolbar.
  controls.push(values=>{
   if(colourOpen)return;
   const mixed=values.color==='mixed';
@@ -1987,7 +1988,7 @@ function block(x,p,items=p.blocks,section=null){
   const buttons=[
    ['↑','Monter',()=>{if(i>0){items.splice(i,1);items.splice(i-1,0,x);mark();render()}}],
    ['↓','Descendre',()=>{if(i<items.length-1){items.splice(i,1);items.splice(i+1,0,x);mark();render()}}],
-   ['⧉','Dupliquer',()=>duplicateBlock(x,p,items)],
+   ['Dupliquer','Dupliquer cet élément',e=>{e.stopPropagation();duplicateBlock(x,p,items)}],
    ['✕','Supprimer',async ()=>{if((await siteConfirm(x.kind==='image'?'Retirer cette image de la page ? Elle restera dans la bibliothèque de fichiers.':'Supprimer cet élément ?'))){items.splice(items.indexOf(x),1);mark();render()}}]
   ];
   buttons.splice(2,0,[null,
@@ -2775,7 +2776,7 @@ const wrap=n('div','content-section');wrap.dataset.sectionId=section.id;
   layoutButton.title='Passer à '+(section.layout==='columns'?'un bloc seul':'deux colonnes');
   layoutButton.setAttribute('aria-label',layoutButton.title);tools.append(layoutButton);
   tools.append(sectionSettings(section));
-  const duplicate=b('⧉',()=>duplicateBlock(section,p),'sm');
+  const duplicate=b('Dupliquer le bloc',e=>{e.stopPropagation();duplicateBlock(section,p)},'sm');
   duplicate.title='Dupliquer le bloc entier';
   duplicate.setAttribute('aria-label',duplicate.title);tools.append(duplicate);
   tools.append(b('✕',async ()=>{if((await siteConfirm('Supprimer cette zone et son contenu ?'))){p.blocks=p.blocks.filter(x=>x!==section);mark();render()}},'sm'));
@@ -2966,15 +2967,16 @@ async function moveCelebrationPage(pageId,neighborId,direction){
   siteNotice('Enregistrez d’abord les modifications en cours.');
   return;
  }
- privateBusy=true;
+ privateBusy=true;let moved=false;
  try{
   privateCatalogue=await memberPanel.commandContent('move-celebration-page',{id:pageId,neighborId,direction});
   // Do not reload or close the editor: moving a row does not edit its page.
-  status.textContent='✓ Ordre des pages enregistré.';
+  moved=true;
  }catch(error){
   siteNotice('Ordre non modifié : '+error.message);
   try{await refreshPrivateCatalogue();}catch{}
  }finally{privateBusy=false;render();}
+ if(moved)status.textContent='✓ Ordre des pages enregistré.';
 }
 function attachPagePublicationControls(list,group,navigation){
  if(!IS_STAGE||preview)return;
@@ -3012,7 +3014,11 @@ function attachPagePublicationControls(list,group,navigation){
    for(const [label,direction] of [['Monter',-1],['Descendre',1]]){
     const neighbor=navigation[at+direction]?.page;
     const move=b(label,()=>moveCelebrationPage(p.id,neighbor?.id,direction),'sm');
-    move.disabled=!privateCatalogue||privateBusy||!neighbor;
+    const canMove=editorPageModel.canMoveCelebrationPage(privateCatalogue?.record?.pages,p.id,neighbor?.id,direction);
+    move.disabled=privateBusy||!canMove;
+    if(neighbor&&privateCatalogue&&!canMove)actions.append(n('small','page-options-protected',
+     'Ordre en attente de synchronisation. Enregistrez les nouvelles pages ou rechargez la liste.'));
+
     actions.append(move);
    }
    const deletion=editorPageCommands.deletionPlan(db,p,STAGE_SEED?.celebrationId);

@@ -24,3 +24,21 @@ test('member navigation reorders only pages already authorized and never adds ID
  assert.deepEqual(celebrationStageNavigation([extra,home],[],'102',[extra.id,wed.id,home.id]).map(p=>p.id),
   [extra.id,home.id]);
 });
+
+test('editor offers only moves matching the canonical order while drafts synchronize',async()=>{
+ const {createPageModel}=await import('../migration/cloudflare/app/domain/editor-pages.mjs');
+ const {navigationPages,canMoveCelebrationPage}=createPageModel();
+ const page=(id,visibility)=>({id,group:'celebration',visibility});
+ const home=page('accueil-celebration-102','published');
+ const masked=page('mercredi-102','hidden');
+ const draft=page('jeudi-102','draft');
+ const localOnly=page('extra-local-102','draft');
+ const canonical=[home,masked,draft];
+ const rows=navigationPages([home,draft,localOnly],canonical,'celebration');
+ assert.deepEqual(rows.map(x=>x.page.id),[home.id,draft.id,localOnly.id]);
+ assert.equal(canMoveCelebrationPage(canonical,home.id,draft.id,1),false);
+ assert.equal(canMoveCelebrationPage(canonical,draft.id,localOnly.id,1),false);
+ assert.equal(canMoveCelebrationPage(canonical,home.id,masked.id,1),true);
+ assert.equal(canMoveCelebrationPage(canonical,masked.id,draft.id,1),true);
+ assert.equal(canMoveCelebrationPage([draft,home,masked],masked.id,draft.id,1),false);
+});

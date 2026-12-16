@@ -32,6 +32,13 @@ export function createPageModel(){
    joined.set(p.id,{page:p,managed:false});
   return [...joined.values()];
  }
+ // The list can contain local-only rows or omit a canonical row until
+ // ordinary draft sync completes. Never offer an impossible server move.
+ function canMoveCelebrationPage(canonical,id,neighbor,direction){
+  if(!neighbor||![1,-1].includes(direction))return false;
+  const pages=groupPages(canonical,'celebration'),at=pages.findIndex(p=>p.id===id);
+  return at>=0&&pages[at+direction]?.id===neighbor;
+ }
  function activePageId(pages,group,currentId){
   const visible=groupPages(pages,group);
   return visible.some(p=>p.id===currentId)?currentId:visible[0]?.id??currentId;
@@ -79,7 +86,7 @@ export function createPageModel(){
   return page?.group==='page'&&Array.isArray(page.blocks)&&
    (page.id==='neutral-accueil-general'||/^neutral-[0-9a-f-]{30,45}$/.test(page.id));
  }
- return {visibilityLabels,fixedStages,pageSlug,groupPages,navigationPages,activePageId,createPage,
+ return {visibilityLabels,fixedStages,pageSlug,groupPages,navigationPages,canMoveCelebrationPage,activePageId,createPage,
   removablePage,pageVisibility,celebrationVisibility,publicationIntent,
   editorUrl,validPlannedId,plannedEntry,validSharedPage};
 }

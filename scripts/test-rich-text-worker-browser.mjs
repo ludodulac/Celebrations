@@ -197,8 +197,11 @@ try{
     out.alignHtml=await block(1).innerHTML();
     await select(1,0,0,5);
     const picker=page.getByLabel('Couleur du texte',{exact:true}).filter({visible:true}).last();
-    await picker.evaluate(el=>{
+    await picker.evaluate(async el=>{
      el.dispatchEvent(new Event('pointerdown',{bubbles:true}));
+     // A native picker can take focus before delivering its final colour.
+     el.dispatchEvent(new Event('blur'));
+     await Promise.resolve();
      el.value='#295a91';
      el.dispatchEvent(new Event('input',{bubbles:true}));
      el.dispatchEvent(new Event('change',{bubbles:true}));
