@@ -46,7 +46,7 @@ try{
      }
      if(command.action!=='invite_member')return route.fulfill({status:405,json:{ok:false,error:'Test: unexpected action'}});
      invited=true;
-     return route.fulfill({json:{ok:true,result:{status:'invited',activationToken:'e'.repeat(64),email:people[0].emailNormalized}}});
+     return route.fulfill({json:{ok:true,result:{status:'invited',activationToken:'e'.repeat(64),email:people[0].emailNormalized,validForHours:120}}});
     }
     const action=u.searchParams.get('action');
     if(action==='pending_claims')return route.fulfill({json:{ok:true,data:[]}});
@@ -103,7 +103,7 @@ try{
   const copy=detail.getByRole('button',{name:'Copier le lien'});
   await copy.waitFor();
   if(!mobile){const box=await copy.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=height,'Copy is visible without scrolling');}
-  const expectedLink=await detail.getByLabel(/Lien personnel valable 24 heures/).inputValue();
+  const expectedLink=await detail.getByLabel(/Lien personnel valable 5 jours/).inputValue();
   const gmail=detail.getByRole('button',{name:'Ouvrir dans Gmail'});
   const copyMessage=detail.getByRole('button',{name:'Copier le message complet'});
   assert.deepEqual(await page.evaluate(()=>window.testSharing),{copies:[],drafts:[]},'No external action runs when a link is generated');

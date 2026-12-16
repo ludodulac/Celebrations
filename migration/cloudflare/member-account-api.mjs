@@ -8,6 +8,11 @@ const HEADERS={'content-type':'application/json; charset=utf-8','cache-control':
 const reply=(body,status=200,extra={})=>Response.json(body,{status,headers:{...HEADERS,...extra}});
 const query=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const now=()=>new Date().toISOString();
+const linkHours=purpose=>purpose==='activate'?120:24;
+const expiresFor=purpose=>new Date(Date.now()+linkHours(purpose)*3600000).toISOString();
+const linkResult=(purpose,activationToken,email)=>({
+ status:purpose==='activate'?'invited':'active',activationToken,email,validForHours:linkHours(purpose)
+});
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
 const email=value=>{try{return normalizeDirectoryEmail(value)}catch{return null}};
 const tokenOk=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -60,8 +65,51 @@ const audit=(db,actor,action,id)=>query(db,
  'audit:'+crypto.randomUUID(),actor,action,id);
 export class HistoricalMemberAccountError extends Error {}
 export class HistoricalMemberRecoveryConflict extends Error {}
+export class InvitationAddressChangeConflict extends Error {}
+
+// A verified renewal may replace an unused invitation, never move an existing account.
+// The audit marker guards the entire D1 transaction, including concurrent edits or renewal.
+async function renewAtCorrectedAddress(db,{personId,previousEmail,correctedEmail,expectedEmail,actor}){
+ if(expectedEmail!==correctedEmail)throw new InvitationAddressChangeConflict();
+ const activationToken=random(),tokenHash=await sha256(activationToken);
+ const claimId='claim:'+crypto.randomUUID(),auditId='audit:'+crypto.randomUUID(),reviewedAt=now();
+ const marked=(sql,...args)=>query(db,sql.replace('/*verified*/',
+  'EXISTS(SELECT 1 FROM celebrations_directory_admin_audit WHERE id=?)'),...args,auditId);
+ const results=await db.batch([
+  query(db,`INSERT INTO celebrations_directory_admin_audit(id,actor_email,action,target_id)
+   SELECT ?,?,'member-invitation-email-corrected',d.id FROM celebrations_directory_people d
+   JOIN celebrations_member_invitation_bindings b ON b.person_id=d.id
+   JOIN celebrations_participants p ON p.email=b.participant_email
+   JOIN celebrations_directory_identity_links l ON l.person_id=d.id AND l.participant_email=p.email
+   JOIN celebrations_directory_identity_claims c ON c.claim_id=l.approved_claim_id
+    AND c.person_id=d.id AND c.participant_email=p.email AND c.status='approved'
+   WHERE d.id=? AND d.email_normalized=? AND p.email=? AND b.status='invited'
+    AND p.password_hash IS NULL AND p.registered_at IS NULL
+    AND EXISTS (SELECT 1 FROM celebrations_directory_person_celebrations x WHERE x.person_id=d.id)
+    AND NOT EXISTS (SELECT 1 FROM celebrations_participants x WHERE x.email=d.email_normalized COLLATE NOCASE)
+    AND NOT EXISTS (SELECT 1 FROM celebrations_participant_sessions x WHERE x.participant_email=p.email)
+    AND NOT EXISTS (SELECT 1 FROM celebrations_member_email_tokens x WHERE x.person_id=d.id
+      AND (x.participant_email<>p.email OR x.purpose<>'activate' OR x.used_at IS NOT NULL))`,
+   auditId,actor,personId,correctedEmail,previousEmail),
+  marked(`INSERT INTO celebrations_participants(email) SELECT ? WHERE /*verified*/`,correctedEmail),
+  marked(`INSERT INTO celebrations_directory_identity_claims
+   (claim_id,participant_email,person_id,status,reviewed_at,reviewed_by,verification_method)
+   SELECT ?,?,?,'approved',?,?,'independent_records' WHERE /*verified*/`,
+   claimId,correctedEmail,personId,reviewedAt,actor),
+  marked(`DELETE FROM celebrations_member_email_tokens WHERE person_id=? AND /*verified*/`,personId),
+  marked(`DELETE FROM celebrations_directory_identity_links WHERE person_id=? AND /*verified*/`,personId),
+  marked(`INSERT INTO celebrations_directory_identity_links(participant_email,person_id,approved_claim_id)
+   SELECT ?,?,? WHERE /*verified*/`,correctedEmail,personId,claimId),
+  marked(`UPDATE celebrations_member_invitation_bindings SET participant_email=?,reviewed_by=?,updated_at=?
+   WHERE person_id=? AND /*verified*/`,correctedEmail,actor,reviewedAt,personId),
+  marked(`INSERT INTO celebrations_member_email_tokens(token_hash,participant_email,person_id,purpose,expires_at)
+   SELECT ?,?,?,'activate',? WHERE /*verified*/`,tokenHash,correctedEmail,personId,expiresFor('activate'))
+ ]);
+ if(Number(results?.[0]?.meta?.changes)!==1)throw new InvitationAddressChangeConflict();
+ return linkResult('activate',activationToken,correctedEmail);
+}
 const historicalVerificationMethods=new Set(['in_person','independent_records','video_verified']);
-export async function inviteMember(db,env,personId,actor,{send=true,language='fr'}={}){
+export async function inviteMember(db,env,personId,actor,{send=true,expectedEmail}={}){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid invitation');
  const person=await query(db,'SELECT email_normalized AS email FROM celebrations_directory_people WHERE id=?',personId).first();
  if(!person)throw new RangeError('Membre inconnu');
@@ -71,13 +119,17 @@ export async function inviteMember(db,env,personId,actor,{send=true,language='fr
  const participant=await query(db,'SELECT password_hash FROM celebrations_participants WHERE email=?',e).first();
  const linked=await query(db,'SELECT person_id,participant_email FROM celebrations_directory_identity_links WHERE participant_email=? OR person_id=? LIMIT 1',e,personId).first();
  const binding=await query(db,'SELECT status,participant_email FROM celebrations_member_invitation_bindings WHERE person_id=?',personId).first();
+ if(binding&&binding.participant_email!==e){
+  if(binding.status!=='invited'||!send)throw new InvitationAddressChangeConflict();
+  return renewAtCorrectedAddress(db,{personId,previousEmail:binding.participant_email,
+   correctedEmail:e,expectedEmail,actor});
+ }
  // A pending invitation can be activated only through its administrator-issued one-time token.
  if(binding?.status==='invited'&&participant?.password_hash)
   throw new RangeError('Invitation à vérifier : un mot de passe existe déjà sans activation');
  // Never silently attach an EXISTING password-protected historical account.
  if(participant?.password_hash&&!linked)throw new HistoricalMemberAccountError('Compte historique déjà protégé par un mot de passe');
  if(linked&&(linked.person_id!==personId||linked.participant_email!==e))throw new RangeError('Compte déjà associé à une autre identité : vérification indépendante nécessaire');
- if(binding&&binding.participant_email!==e)throw new RangeError('Adresse modifiée : vérification administrative nécessaire');
  const claimId='claim:'+crypto.randomUUID();
  const changes=[
   ...(participant?[]:[query(db,'INSERT INTO celebrations_participants(email) VALUES(?)',e)]),
@@ -97,7 +149,7 @@ export async function inviteMember(db,env,personId,actor,{send=true,language='fr
  if(participant?.password_hash)return {status:'active',mail:'not_required'};
  const activationToken=await issueManualToken(db,e,'activate');
  if(!activationToken)throw new RangeError('Activation indisponible');
- return {status:'invited',activationToken,email:e};
+ return linkResult('activate',activationToken,e);
 }
 // A deliberate, independently verified administrative recovery only. Never
 // generate an activation for an existing password or replace a competing link.
@@ -106,7 +158,7 @@ export async function restoreHistoricalMember(db,personId,actor,{expectedEmail,v
     !historicalVerificationMethods.has(verificationMethod))throw new TypeError('Invalid historical recovery');
  const claimId='claim:'+crypto.randomUUID(),reviewedAt=now();
  const activationToken=random(),tokenHash=await sha256(activationToken);
- const expiresAt=new Date(Date.now()+24*3600000).toISOString();
+ const expiresAt=expiresFor('reset');
  const created=await db.batch([
   query(db,`INSERT INTO celebrations_directory_identity_claims
    (claim_id,participant_email,person_id,status,reviewed_at,reviewed_by,verification_method)
@@ -133,7 +185,7 @@ export async function restoreHistoricalMember(db,personId,actor,{expectedEmail,v
    'audit:'+crypto.randomUUID(),actor,claimId)
  ]);
  if(Number(created?.[0]?.meta?.changes)!==1)throw new HistoricalMemberRecoveryConflict('Historical recovery state changed');
- return {status:'active',activationToken,email:expectedEmail};
+ return linkResult('reset',activationToken,expectedEmail);
 }
 export async function resetMemberPassword(db,personId,actor){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid reset');
@@ -142,7 +194,7 @@ export async function resetMemberPassword(db,personId,actor){
  const activationToken=await issueManualToken(db,row.participant_email,'reset');
  if(!activationToken)throw new RangeError('Réinitialisation indisponible');
  await audit(db,actor,'member-reset-issued',personId).run();
- return {status:'active',activationToken,email:row.participant_email};
+ return linkResult('reset',activationToken,row.participant_email);
 }
 export async function revokeMember(db,personId,actor){
  if(!isDirectoryPersonId(personId)||!actor)throw new TypeError('Invalid revocation');
@@ -163,7 +215,7 @@ async function issueManualToken(db,e,purpose){
  await db.batch([
   query(db,'DELETE FROM celebrations_member_email_tokens WHERE participant_email=? AND purpose=?',e,purpose),
   query(db,'INSERT INTO celebrations_member_email_tokens(token_hash,participant_email,person_id,purpose,expires_at) VALUES(?,?,?,?,?)',
-   hash,e,person.person_id,purpose,new Date(Date.now()+24*3600000).toISOString())
+   hash,e,person.person_id,purpose,expiresFor(purpose))
  ]);
  return raw;
 }

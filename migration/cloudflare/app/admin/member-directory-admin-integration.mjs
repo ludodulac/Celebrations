@@ -242,15 +242,16 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
    await showAssignments(id);
   }catch(e){status.textContent=e.message}
  }
- function invitationSharing({link,recipient,givenName,reset}){
+ function invitationSharing({link,recipient,givenName,reset,validForHours}){
   const result=n('div');result.className='m019-link-result';
   const field=input('text',link);field.readOnly=true;
   const subject=reset?'Réinitialisation de votre mot de passe':'Activation de votre espace membre';
+  const validity=validForHours%24===0&&validForHours>24?(validForHours/24)+' jours':validForHours+' heures';
   const greeting=givenName?'Bonjour '+givenName+',':'Bonjour,';
   const intro=reset?'Pour choisir un nouveau mot de passe pour votre espace membre, cliquez sur le lien ci-dessous :':
    'Votre espace membre est prêt sur le site de la Ronde des Archanges Universelle. Pour activer votre compte et choisir votre mot de passe, cliquez sur le lien ci-dessous :';
   const message=[greeting,'',intro,'',link,'',
-   'Ce lien personnel est valable 24 heures et ne peut être utilisé qu’une seule fois.','','À bientôt !'].join('\n');
+   'Ce lien personnel est valable '+validity+' et ne peut être utilisé qu’une seule fois.','','À bientôt !'].join('\n');
   const preview=n('textarea');preview.value=message;preview.readOnly=true;preview.rows=7;
   const fallback=label('Message à transmettre',preview);fallback.hidden=true;
   const copy=async(value,target,labelText)=>{
@@ -268,7 +269,7 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
    view.open(url.href,'_blank','noopener,noreferrer');
   }),b('Copier le message complet',()=>copy(message,preview,'Message copié.')),
    b('Copier le lien',()=>copy(link,field,'Lien copié.')));
-  result.append(label('Lien personnel valable 24 heures : à transmettre uniquement à cette personne',field),actions,fallback);
+  result.append(label('Lien personnel valable '+validity+' : à transmettre uniquement à cette personne',field),actions,fallback);
   return result;
  }
  async function showAssignments(id){
@@ -318,19 +319,20 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
      message:historical?
       'Vérifiez par un autre moyen que la fiche et l’ancien compte appartiennent à la même personne. Son mot de passe ne changera que si elle utilise le lien de réinitialisation.':
       'Confirmez que vous avez vérifié l’identité de cette personne, au-delà de son adresse e-mail.'+
-      (renewal?' Le nouveau lien annulera le précédent.':''),
+      (renewal?' Vérifiez l’adresse destinataire : '+data.person.emailNormalized+'. Le nouveau lien annulera le précédent.':''),
      fields:historical?[verificationField]:[],confirm:historical?'Rattacher et générer le lien':'Générer le lien'});
     if(!checked)return;
     inviteError.textContent='';
     let share=null,alreadyActive=false;
     const completed=await run(async()=>{
      const response=await call({method:'POST',action,personId:id,verified:true,
-      ...(historical?{expectedEmail:data.person.emailNormalized,verificationMethod:checked.method}:{})});
+      ...(historical||renewal?{expectedEmail:data.person.emailNormalized}:{}),
+      ...(historical?{verificationMethod:checked.method}:{})});
      const result=response.result??response;
      if(result.status==='active'&&!reset){alreadyActive=true;return;}
-     if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email)throw Error('Lien indisponible');
+     if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email||!Number.isSafeInteger(result.validForHours)||result.validForHours<=0)throw Error('Lien indisponible');
      const link=doc.location.origin+'/?page=member-area#'+(reset?'reset':'activate')+'='+result.activationToken+'&email='+encodeURIComponent(result.email);
-     share={link,recipient:result.email,givenName:data.person.givenName,reset};
+     share={link,recipient:result.email,givenName:data.person.givenName,reset,validForHours:result.validForHours};
     },reset?'Lien de réinitialisation prêt.':'Lien d’activation prêt.',inviteError);
     if(!completed)return;
     if(alreadyActive)status.textContent='Ce compte est déjà actif. Utilisez le lien de réinitialisation si nécessaire.';

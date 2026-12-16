@@ -351,3 +351,104 @@ test('Une même adresse peut être administratrice et inscrite sans fusionner le
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM celebrations_directory_person_celebrations WHERE person_id=?').get(P).n,2);
  }finally{f.sqlite.close();}
 });
+
+const CORRECTED='corrected@example.invalid';
+const invitation={action:'invite_member',personId:P,verified:true};
+const activateAt=(f,email,token)=>f.request({action:'finish_activation',token,email,...recovery,
+ password_salt:'a'.repeat(64),password_proof:proof(oldPassword,'a'.repeat(64))});
+async function issueFromAdmin(f,command=invitation){
+ const response=await adminMember(f,command);
+ assert.equal(response.status,200,await response.clone().text());
+ return (await response.json()).result;
+}
+async function correctAddress(f){
+ assert.equal((await adminMember(f,{action:'update_person',personId:P,expectedRevision:0,
+  changes:{email:CORRECTED}})).status,200);
+}
+test('An invited member keeps their registrations and can activate at their explicitly confirmed corrected address',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const old=await issueFromAdmin(f);
+  await correctAddress(f);
+  const stale=await adminMember(f,{...invitation,expectedEmail:MAIL});
+  assert.equal(stale.status,409);
+  assert.match((await stale.json()).error,/Rouvrez la fiche/);
+  const fresh=await issueFromAdmin(f,{...invitation,expectedEmail:CORRECTED});
+  assert.equal(fresh.email,CORRECTED);
+  assert.equal(fresh.validForHours,120);
+  assert.equal(f.sqlite.prepare('select count(*) AS n from celebrations_directory_person_celebrations where person_id=?').get(P).n,2);
+  assert.equal((await activateAt(f,MAIL,old.activationToken)).status,400);
+  assert.equal((await activateAt(f,CORRECTED,old.activationToken)).status,400);
+  assert.equal((await activateAt(f,CORRECTED,fresh.activationToken)).status,200);
+  assert.equal((await activateAt(f,CORRECTED,fresh.activationToken)).status,400);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'active');
+  assert.equal(f.sqlite.prepare('PRAGMA foreign_key_check').all().length,0);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('Renewal refuses a destination that already belongs to an account and leaves the invitation untouched',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  await issueFromAdmin(f);
+  f.sqlite.prepare('INSERT INTO celebrations_participants(email,password_hash) VALUES(?,?)').run(CORRECTED,'existing-hash');
+  await correctAddress(f);
+  const denied=await adminMember(f,{...invitation,expectedEmail:CORRECTED});
+  assert.equal(denied.status,409);
+  assert.equal(f.sqlite.prepare('select participant_email from celebrations_member_invitation_bindings').get().participant_email,MAIL);
+  assert.equal(f.sqlite.prepare('select password_hash from celebrations_participants where email=?').get(CORRECTED).password_hash,'existing-hash');
+  assert.equal(f.sqlite.prepare('select count(*) AS n from celebrations_member_email_tokens').get().n,1);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('A previously activated account cannot move through the pending-invitation renewal',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const old=await issueFromAdmin(f);
+  assert.equal((await activateAt(f,MAIL,old.activationToken)).status,200);
+  await correctAddress(f);
+  assert.equal((await adminMember(f,{...invitation,expectedEmail:CORRECTED})).status,409);
+  assert.ok(f.sqlite.prepare('select password_hash from celebrations_participants where email=?').get(MAIL).password_hash);
+  assert.equal(f.sqlite.prepare('select email from celebrations_participants where email=?').get(CORRECTED),undefined);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('An invitation with an activation already in progress cannot move addresses',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  await issueFromAdmin(f);
+  f.sqlite.prepare('UPDATE celebrations_member_email_tokens SET used_at=?').run(new Date().toISOString());
+  await correctAddress(f);
+  assert.equal((await adminMember(f,{...invitation,expectedEmail:CORRECTED})).status,409);
+  assert.equal(f.sqlite.prepare('select participant_email from celebrations_member_invitation_bindings').get().participant_email,MAIL);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('Existing expiry is not extended; new invitations last 120 hours and resets last 24',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const first=await issueFromAdmin(f);
+  assert.equal(first.validForHours,120);
+  const duration=purpose=>{
+   const row=f.sqlite.prepare('select expires_at, created_at from celebrations_member_email_tokens where purpose=?').get(purpose);
+   return (Date.parse(row.expires_at)-Date.parse(row.created_at))/3600000;
+  };
+  assert.ok(Math.abs(120-duration('activate'))<0.001);
+  // A pre-release token retains its previously recorded expiry.
+  f.sqlite.prepare('UPDATE celebrations_member_email_tokens SET expires_at=?').run(new Date(Date.now()-1000).toISOString());
+  assert.equal((await activateAt(f,MAIL,first.activationToken)).status,400);
+  const next=await issueFromAdmin(f);
+  assert.equal((await activateAt(f,MAIL,next.activationToken)).status,200);
+  const reset=await issueFromAdmin(f,{action:'reset_member_password',personId:P,verified:true});
+  assert.equal(reset.validForHours,24);
+  assert.ok(Math.abs(24-duration('reset'))<0.001);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('A failure issuing the replacement rolls back the address reassignment and preserves the old token record',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const old=await issueFromAdmin(f);
+  await correctAddress(f);
+  f.sqlite.exec(`CREATE TRIGGER simulated_token_error BEFORE INSERT ON celebrations_member_email_tokens
+   WHEN NEW.participant_email='corrected@example.invalid' BEGIN SELECT RAISE(ABORT,'simulated'); END`);
+  assert.equal((await adminMember(f,{...invitation,expectedEmail:CORRECTED})).status,409);
+  assert.equal(f.sqlite.prepare('select participant_email from celebrations_member_invitation_bindings').get().participant_email,MAIL);
+  assert.equal(f.sqlite.prepare('select token_hash from celebrations_member_email_tokens').get().token_hash,hash(old.activationToken));
+  assert.equal(f.sqlite.prepare("select id from celebrations_directory_admin_audit where action='member-invitation-email-corrected'").get(),undefined);
+ }finally{mock.restore();f.sqlite.close()}
+});
