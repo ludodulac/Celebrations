@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor 149b41a7ac4c1a259eee6bd953ca241734cbfc47 HEAD
-          git diff --exit-code 149b41a7ac4c1a259eee6bd953ca241734cbfc47 HEAD -- . ':!.github/workflows/editor-pages-audio-production.yml' ':!scripts/editor-pages-audio-release.mjs'
+          git diff --exit-code 149b41a7ac4c1a259eee6bd953ca241734cbfc47 HEAD -- . ':!.github/workflows/editor-pages-audio-production.yml' ':!scripts/editor-pages-audio-release.mjs' ':!tests/test_m026_real_mp3_detection.mjs'
           node scripts/editor-pages-audio-release.mjs preflight
       - name: Test publication and member access, then build
         run: |

@@ -33,5 +33,7 @@ test('document access policy stays protected: public PDFs only if released, not 
  const gateway=readFileSync(new URL('../migration/cloudflare/public-upload-gateway.mjs',import.meta.url),'utf8');
  assert.match(gateway,/if\(!state\.published\)return false/);
  assert.match(gateway,/if\(referencedByRestrictedOwner\(state,src\)\)return false/);
- assert.match(gateway,/if\(publishedPageReferences\(state,src\)\)return true/);
+ assert.match(gateway,/if\(publishedPageReferences\(published,src,blocked\)\)return true/);
+ assert.ok(gateway.indexOf('if(referencedByRestrictedOwner(state,src))return false')<
+  gateway.indexOf('if(publishedPageReferences(published,src,blocked))return true'));
 });
