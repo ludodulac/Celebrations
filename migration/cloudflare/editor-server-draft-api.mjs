@@ -1,3 +1,5 @@
+import {createPageModel} from './app/domain/editor-pages.mjs';
+import {createEditorPageCommands} from './app/application/editor-page-commands.mjs';
 import {adjacentSharedPageOrder} from './app/domain/shared-page-order.mjs';
 // Isolated staging server drafts: no publication, no historical D1 writes.
 // Authenticated JSON snapshots are persisted in the staging-only R2 bucket.
@@ -9,6 +11,7 @@ import {EDITOR_SNAPSHOT_LIMIT,expectedRevisionMatches} from './app/ports/editor-
 import {readEditorSnapshot,putEditorSnapshot} from './app/adapters/editor-r2-repository.mjs';
 import {initialPublication,discoverMedia,publiclyVisible} from './editor-publication-api.mjs';
 import {isOfficialEditorHost,isReadonlyCandidateHost,isWritableEditorHost,sameOriginEditorWrite} from './app/security/editor-route-policy.mjs';
+const pageCommands=createEditorPageCommands({model:createPageModel()});
 const HOST='celebrations-exit-staging.rondes.workers.dev';
 const PREVIEW_HOST='celebrations-visual-candidate.rondes.workers.dev';
 const ID=/^(?:[1-9][0-9]{0,7}|plan-(?:michael|gabriel|raphael|ouriel)-20[0-9]{2}-[0-9]{2}-[0-9]{2})$/;
@@ -152,6 +155,42 @@ export async function handleServerDraft(request,env){
   const raw=await request.text();
   if(raw.length>MAX_BODY)return error('Brouillon trop volumineux',413);
   let body;try{body=JSON.parse(raw)}catch{return error('JSON invalide',400)}
+  if(body?.action==='delete-page'){
+   if(!open||!isWritableEditorHost(url.hostname,env))return error('Introuvable',404);
+   const {celebration,pageId,expectedRevision}=body;
+   if(Object.keys(body).some(k=>!['action','celebration','pageId','expectedRevision'].includes(k))||
+    !goodId(celebration)||typeof pageId!=='string'||pageId.length>110||
+    !Number.isSafeInteger(expectedRevision)||expectedRevision<1)return error('Suppression invalide',400);
+   const current=await stored(draftBucket),state=current.state;
+   const stale=()=>error('La liste a changé. Rechargez l’administration avant de réessayer.',409);
+   if(!expectedRevisionMatches(expectedRevision,state.version))return stale();
+   const record=state.drafts[celebration],shared=state.shared;
+   if(!record||!shared||managedPageId(state,celebration,pageId))return error('Page introuvable',404);
+   const pages=[...(shared.pages||[]),...(record.pages||[])].filter(p=>!managedPageId(state,celebration,p.id));
+   const page=pages.find(p=>p.id===pageId);
+   if(!page)return error('Page introuvable',404);
+   const pub=state.published??initialPublication(state);
+   if(!pageCommands.deletionPlan({pages},page,celebration).allowed||
+    shared.homeId===pageId||pub.shared?.homeId===pageId)return error('Cette page est protégée.',409);
+   const source=page.group==='page'?shared:record;
+   const release=page.group==='page'?pub.shared:pub.drafts?.[celebration];
+   source.pages=source.pages.filter(p=>p.id!==pageId);
+   const previouslyReleased=release?.pages?.some(p=>p.id===pageId);
+   if(previouslyReleased)release.pages=release.pages.filter(p=>p.id!==pageId);
+   if(state.localization?.pages)delete state.localization.pages[pageId];
+   if(pub.translationReleases)delete pub.translationReleases[pageId];
+   state.published=pub;
+   state.version+=1;
+   state.updatedAt=new Date().toISOString();
+   if(previouslyReleased){state.publishedRevision=(state.publishedRevision??0)+1;state.publishedAt=state.updatedAt}
+   // Update references, not the media objects: other pages may use them.
+   if(Array.isArray(state.mediaCatalogue))state.mediaCatalogue=state.mediaCatalogue.map(entry=>
+    Array.isArray(entry?.uses)?{...entry,uses:entry.uses.filter(use=>use.pageId!==pageId)}:entry);
+   const serialized=JSON.stringify(state);
+   if(serialized.length>EDITOR_SNAPSHOT_LIMIT)return error('Capacité de brouillon dépassée',413);
+   if(!await putEditorSnapshot(draftBucket,current.etag,serialized))return stale();
+   return json({ok:true,revision:state.version,deletedPageId:pageId});
+  }
   if(body?.action==='move-shared-page'){
    if(!open||!isWritableEditorHost(url.hostname,env))return error('Introuvable',404);
    const idOk=id=>typeof id==='string'&&/^neutral-(?:accueil-general|[0-9a-f-]{30,45})$/.test(id);

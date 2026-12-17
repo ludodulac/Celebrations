@@ -38,10 +38,9 @@ test('server persistence remains explicitly conditional and user-triggered',()=>
  assert.ok(DEMO_CLIENT.includes("if(dirty||(IS_STAGE&&(db._serverPending||serverSaving)))"));
 });
 test('important page deletion and undo guards are preserved',()=>{
- assert.ok(DEMO_CLIENT.includes("async function removeCustomPage(q)"));
- assert.ok(DEMO_CLIENT.includes("if(stateOfPage(q)==='published')"));
- assert.ok(DEMO_CLIENT.includes("serverPublish({kind:'page',pageId:q.id,visibility:'hidden'})"));
- assert.ok(DEMO_CLIENT.includes("deletedPageIds:deleted"));
+ assert.ok(DEMO_CLIENT.includes("async function removeCustomPage(q,managed=false)"));
+ assert.ok(DEMO_CLIENT.includes("action:'delete-page',celebration:SERVER_ID,pageId:q.id,expectedRevision:revision"));
+ assert.ok(DEMO_CLIENT.includes("confirm:'Supprimer',destructive:true"));
  assert.ok(DEMO_CLIENT.includes("function undoLastEditorAction()"));
  assert.ok(DEMO_CLIENT.includes("void serverSave()"));
 });

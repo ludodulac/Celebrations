@@ -133,13 +133,12 @@ test('M11: last footer page can be deleted, while the home and last celebration 
 });
 
 test('M11: UI deletion checks the shared plan, not a second obsolete siblings guard',()=>{
- const start=DEMO_CLIENT.indexOf('async function removeCustomPage(q)');
+ const start=DEMO_CLIENT.indexOf('async function removeCustomPage(q,managed=false)');
  const end=DEMO_CLIENT.indexOf('function ',start+10);
  const source=DEMO_CLIENT.slice(start,end);
  assert.ok(start>=0&&end>start);
- assert.match(source,/editorPageCommands\.deletionPlan\(db,q,/);
- assert.match(source,/if\(!plan\.allowed\)/);
- assert.doesNotMatch(source,/if\(!siblings\.length\)/);
- assert.match(source,/editorPageCommands\.removeConfirmedPage\(db,q,id,plan\)/);
- assert.match(source,/serverSave\(\)/,'Deletions still save to the same server');
+ assert.match(source,/railPageCanBeDeleted\(q,managed\)/);
+ assert.match(source,/confirm:'Supprimer',destructive:true/);
+ assert.match(source,/action:'delete-page',celebration:SERVER_ID,pageId:q.id,expectedRevision:revision/);
+ assert.match(source,/result.deletedPageId!==q.id/);
 });

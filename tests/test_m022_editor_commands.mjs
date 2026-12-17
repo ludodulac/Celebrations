@@ -44,8 +44,7 @@ test('every historical stage keeps a meaningful clickable menu, never a dead ell
  assert.match(chunk,/opts=n\('details','page-options'\)/);
  assert.match(chunk,/actions\.append\(b\('Modifier le nom'/);
  assert.match(chunk,/actions\.append\(publicationActions\('page',p,\{selectPage\}\)\)/);
- assert.match(chunk,/editorPageCommands\.deletionPlan\(db,p,STAGE_SEED\?\.celebrationId\)/);
- assert.match(chunk,/if\(!managed&&deletion\.allowed\)\{/);
+ assert.match(chunk,/if\(railPageCanBeDeleted\(p,managed\)\)/);
  assert.match(chunk,/Page historique protégée/);
  assert.doesNotMatch(chunk,/opts=null|if\(removable\)/);
  assert.match(chunk,/const choose=\[\.\.\.list\.querySelectorAll\('button\.item'\)\]/);

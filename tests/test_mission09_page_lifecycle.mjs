@@ -18,11 +18,10 @@ test('M09: editor compiles and actually uses the two imported modules',()=>{
   'editorPageModel.pageVisibility(','editorPageModel.celebrationVisibility(',
   'editorPageModel.groupPages(','editorPageModel.activePageId(',
   'editorPageCommands.moveGeneralPage(','editorPageCommands.deletionPlan(',
-  'editorPageCommands.removeConfirmedPage(','editorPageCommands.restoreSharedPages(',
+  'editorPageCommands.restoreSharedPages(',
   'editorPageModel.plannedEntry(','editorPageModel.publicationIntent('])
   assert.ok(DEMO_CLIENT.includes(term),term);
- assert.ok(DEMO_CLIENT.includes("if(stateOfPage(q)==='published')"));
- assert.ok(DEMO_CLIENT.includes("serverPublish({kind:'page',pageId:q.id,visibility:'hidden'})"));
+ assert.ok(DEMO_CLIENT.includes("action:'delete-page',celebration:SERVER_ID,pageId:q.id,expectedRevision:revision"));
 });
 test('M09: fixed historical slugs, original URLs and order remain unchanged',()=>{
  assert.deepEqual(model.fixedStages,['accueil-celebration','preparation','mercredi','jeudi',
@@ -170,52 +169,13 @@ test('M09: new planned celebration remains an unpublished draft with stable ID',
   title:'Michaël 2028',customTitle:false,kind:'planned',visibility:'draft'});
  assert.equal(model.celebrationVisibility(draft),'draft');
 });
-test('M09: a failed server hide does not remove an existing published page',async()=>{
- const source=DEMO_CLIENT.slice(DEMO_CLIENT.indexOf('async function removeCustomPage(q){'),
-  DEMO_CLIENT.indexOf('function moveGeneralPage(p,dir){'));
- const q={id:'extra-'+UUID+'-101',group:'celebration',
-  name:'Mon historique',visibility:'published',blocks:[{id:3,text:'Ne pas supprimer'}]};
- const other={id:'preparation-101',group:'celebration',visibility:'published',blocks:[]};
- const db={pages:[other,q],siteHomeId:'neutral-accueil-general'};
- let hideRequests=0,saveCalls=0,renders=0,localWrites=0;
- const storage={getItem:()=>null,setItem:()=>localWrites++};
- const args=['db','editorPageCommands','IS_STAGE','STAGE_SEED','confirm','alert',
-  'stateOfPage','serverPublish','localStorage','SHARED_KEY','mark','save','render',
-  'serverSave','status','id','selectedBlockId'];
- const factory=new Function(...args,source+'\nreturn async page=>{await removeCustomPage(page);return id};');
- const invoke=factory(db,commands,true,{celebrationId:'101'},()=>true,()=>{},
-  model.pageVisibility,async()=>{hideRequests++;return false},storage,
-  'shared-key',()=>{},()=>{saveCalls++},()=>{renders++},()=>{saveCalls++},{textContent:''},q.id,null);
- const selected=await invoke(q);
- assert.equal(selected,q.id);
- assert.equal(hideRequests,1);
- assert.equal(saveCalls,0);assert.equal(renders,0);assert.equal(localWrites,0);
- assert.strictEqual(db.pages[1],q);
- assert.equal(q.visibility,'published');
-});
-test('M09: a confirmed server hide precedes any local removal of a published page',async()=>{
- const source=DEMO_CLIENT.slice(DEMO_CLIENT.indexOf('async function removeCustomPage(q){'),
-  DEMO_CLIENT.indexOf('function moveGeneralPage(p,dir){'));
- const q={id:'extra-'+UUID+'-101',name:'Mon texte',group:'celebration',
-  visibility:'published',blocks:[{rich:'<strong>Important</strong>'}]};
- const old={id:'preparation-101',name:'Préparation',group:'celebration',blocks:[]};
- const db={pages:[old,q]},calls=[];
- const args=['db','editorPageCommands','IS_STAGE','STAGE_SEED','confirm','alert',
-  'stateOfPage','serverPublish','localStorage','SHARED_KEY','mark','save','render',
-  'serverSave','status','id','selectedBlockId'];
- const invoke=new Function(...args,source+'\nreturn async page=>{await removeCustomPage(page);return id};')(
-  db,commands,true,{celebrationId:'101'},()=>true,()=>{},
-  model.pageVisibility,async cmd=>{
-   assert.deepEqual(cmd,{kind:'page',pageId:q.id,visibility:'hidden'});
-   assert.ok(db.pages.includes(q),'not deleted before server confirms');
-   calls.push('hide');return true;
-  },{getItem:()=>null,setItem:()=>calls.push('local')},'shared',
-  ()=>calls.push('mark'),()=>calls.push('save'),()=>calls.push('render'),
-  ()=>calls.push('serverSave'),{textContent:''},q.id,null
- );
- assert.equal(await invoke(q),old.id);
- assert.deepEqual(db.pages,[old]);
- assert.deepEqual(calls,['hide','mark','save','render','serverSave']);
+test('M09: deletion is confirmed before any server mutation and reconciled with readback',()=>{
+ const source=DEMO_CLIENT.slice(DEMO_CLIENT.indexOf('async function removeCustomPage(q,managed=false){'),
+  DEMO_CLIENT.indexOf('async function moveGeneralPage(p,dir){'));
+ assert.ok(source.indexOf("if(!await siteDialog")<source.indexOf("await fetch"));
+ assert.match(source,/expectedRevision:revision/);
+ assert.match(source,/result.deletedPageId!==q.id/);
+ assert.ok(source.indexOf("if(!confirmed)return;")<source.indexOf("await serverLoad();"));
 });
 test('M09: domain/application functions perform zero I/O and cannot publish on their own',()=>{
  for(const file of ['migration/cloudflare/app/domain/editor-pages.mjs',

@@ -2877,27 +2877,49 @@ const wrap=n('div','content-section');wrap.dataset.sectionId=section.id;
  }
  wrap.append(grid);return wrap;
 }
-async function removeCustomPage(q){
- if(!IS_STAGE||!q||!db.pages.some(p=>p.id===q.id))return;
- const plan=editorPageCommands.deletionPlan(db,q,STAGE_SEED?.celebrationId);
- const {general}=plan;
- if(!plan.allowed){siteNotice('Cette page est protégée et ne peut pas être supprimée.');return}
- if(!(await siteConfirm('Supprimer la page « '+q.name+' » ? Cette suppression sera enregistrée sur le serveur.')))return;
- if(stateOfPage(q)==='published'){
-  const hidden=await serverPublish({kind:'page',pageId:q.id,visibility:'hidden'});
-  if(!hidden){siteNotice('La page est encore publique. Suppression annulée.');return}
+function railPageCanBeDeleted(page,managed){
+ if(managed)return /^page:[0-9a-f-]{36}$/.test(page.id)||editorPageModel.removablePage(page,SERVER_ID).allowed;
+ const working=privateEdit?privateReturn.db:db;
+ return working.siteHomeId!==page.id&&editorPageCommands.deletionPlan(working,page,SERVER_ID).allowed;
+}
+async function removeCustomPage(q,managed=false){
+ if(sharedMovePending||privateBusy||!q)return;
+ const working=privateEdit?privateReturn?.db:db;
+ if(!railPageCanBeDeleted(q,managed))return;
+ const pending=()=>dirty||db._serverPending||working?._serverPending||serverSaving;
+ if(pending()){siteNotice('Enregistrez d’abord les modifications en cours.');return}
+ const revision=managed?privateCatalogue?.revision:serverRevision;
+ if(!Number.isSafeInteger(revision)||revision<1){siteNotice('Rechargez la liste des pages avant de réessayer.');return}
+ const shownName=q.menuLabel||q.name;
+ if(!await siteDialog({title:'Supprimer la page',message:'Supprimer définitivement « '+shownName+
+  ' » et son contenu ? Elle sera aussi retirée du site si elle est publiée. Les fichiers de la médiathèque seront conservés.',
+  confirm:'Supprimer',destructive:true}))return;
+ if(pending()||sharedMovePending||privateBusy){siteNotice('La page n’a pas été supprimée. Enregistrez les modifications en cours.');return}
+ privateBusy=true;w.inert=true;
+ let confirmed=false;
+ try{
+  if(managed){
+   const result=await memberPanel.commandContent('delete',{kind:'page',id:q.id,expectedRevision:revision});
+   if(!Array.isArray(result.record?.pages)||result.record.pages.some(p=>p.id===q.id))throw Error('Suppression non confirmée.');
+   privateCatalogue=result;
+  }else{
+   const response=await fetch(SERVER_ENDPOINT,{method:'POST',cache:'no-store',
+    headers:{'content-type':'application/json'},body:JSON.stringify({
+     action:'delete-page',celebration:SERVER_ID,pageId:q.id,expectedRevision:revision})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||result.ok!==true||result.deletedPageId!==q.id||result.revision!==revision+1)
+    throw Error(result.error||'Suppression non confirmée.');
+  }
+  confirmed=true;
+ }catch(error){siteNotice(error.message||'Suppression non confirmée. Rechargez la liste avant de réessayer.')}
+ finally{privateBusy=false;w.inert=false}
+ if(!confirmed)return;
+ if(privateEdit)await closePrivatePage(true);
+ else {
+  await serverLoad();
+  if(privateCatalogue)try{await refreshPrivateCatalogue()}catch{privateCatalogue=null;privateCatalogueLoad='error'}
  }
- if(general){
-  let original={};try{original=JSON.parse(localStorage.getItem(SHARED_KEY)||'{}')}catch{}
-  const deleted=editorPageCommands.rememberDeletedPage(original,q.id);
-  localStorage.setItem(SHARED_KEY,JSON.stringify({...original,deletedPageIds:deleted}));
- }
- const next=editorPageCommands.removeConfirmedPage(db,q,id,plan);
- if(next===null)return;
- id=next;
- if(general&&typeof editorLocalization!=='undefined')delete editorLocalization.pages[q.id];
- if(typeof clearLocaleView==='function')clearLocaleView();selectedBlockId=null;mark();save();render();
- void serverSave();
+ render();status.textContent='✓ Page supprimée.';
 }
 async function moveGeneralPage(p,dir){
  if(sharedMovePending||privateBusy||privateEdit)return;
@@ -3170,14 +3192,13 @@ function attachPagePublicationControls(list,group,navigation){
 
     actions.append(move);
    }
-   const deletion=editorPageCommands.deletionPlan(db,p,STAGE_SEED?.celebrationId);
-   if(!managed&&deletion.allowed){
-    const remove=b('Supprimer la page',()=>removeCustomPage(p),'sm');
-    remove.classList.add('danger');actions.append(remove);
-   }else{
-    actions.append(n('small','page-options-protected',
-     'Page historique protégée : utilisez « Masqué » pour la retirer du site.'));
-   }
+  }
+  if(railPageCanBeDeleted(p,managed)){
+   const remove=b('Supprimer la page',()=>removeCustomPage(p,managed),'sm');
+   remove.classList.add('danger');remove.disabled=privateBusy||sharedMovePending;actions.append(remove);
+  }else if(group==='celebration'){
+   actions.append(n('small','page-options-protected',
+    'Page historique protégée : utilisez « Masqué » pour la retirer du site.'));
   }
   menu.prepend(actions);
   const state=editorPageVisibility(p,managed);
@@ -3446,10 +3467,6 @@ function pageWorkspace(group,mount=w){
     const up=b('Monter',()=>moveGeneralPage(q,-1),'sm');up.disabled=sharedMovePending||listed[0]===q;
     const down=b('Descendre',()=>moveGeneralPage(q,1),'sm');down.disabled=sharedMovePending||listed.at(-1)===q;
     commands.append(up,down);
-    if(/^neutral-[0-9a-f-]{30,45}$/.test(q.id)){
-     const remove=b('Supprimer la page',()=>removeCustomPage(q),'sm');
-     remove.classList.add('danger');commands.append(remove);
-    }
     options.append(commands);row.append(options);
    }
    list.append(row);

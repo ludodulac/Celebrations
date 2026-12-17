@@ -1,90 +1,109 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {handlePreparationDemo} from '../migration/cloudflare/editor-demo-preparation-page.mjs';
+import {handleServerDraft} from '../migration/cloudflare/editor-server-draft-api.mjs';
+import {handleEditorPublication} from '../migration/cloudflare/editor-publication-api.mjs';
+import {insertCelebrationPage,orderCelebrationPages} from '../migration/cloudflare/app/domain/celebration-page-order.mjs';
+import {fixture,testCookie,host,ids} from '../tests/fixtures/shared-page-order.mjs';
 
-const origin='https://celebrations-exit-staging.rondes.workers.dev';
-const browser=await chromium.launch();
-try{
- for(const width of [390,1280]){
-  const context=await browser.newContext({viewport:{width,height:850},isMobile:width===390,hasTouch:width===390});
-  const page=await context.newPage();page.setDefaultTimeout(15000);
-  // Browser fixtures never write the real staging R2 draft, even when saving.
-  await page.route('**/api/editor-open-draft**',async route=>{
-   const method=route.request().method();
-   const payload=method==='GET'?{ok:true,revision:0,record:null,plans:[],shared:{pages:[],homeId:''},updatedAt:null}:
-    {ok:true,revision:1,updatedAt:new Date().toISOString()};
-   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)});
-  });
-  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
-  let title='';
-  page.on('dialog',async dialog=>dialog.accept(dialog.type()==='prompt'?title:undefined));
-  const response=await page.goto(origin+'/__editor/demo-preparation?celebration=101',{waitUntil:'domcontentloaded'});
-  assert.equal(response.status(),200);
-  await page.locator('[data-tab="pages"]').click();
-  console.log('PAGE_DELETE_DIAGNOSTIC',JSON.stringify({
-   viewport:width,buttons:await page.locator('button').allTextContents(),
-   preview:(await page.locator('#workspace').innerText()).slice(0,1000),
-   errors
-  }));
-  title='Suppression test page '+width;
-  await page.getByRole('button',{name:'＋ Page'}).click();
-  const row=page.locator('.general-page-row').filter({hasText:title});
-  await row.waitFor();
-  assert.equal(await row.count(),1);
-  // A protected historical home cannot be deleted via the menu.
-  const historical=page.locator('.general-page-row').filter({hasText:'Accueil général'});
-  if(await historical.count()){
-   await historical.locator('summary').click();
-   assert.equal(await historical.getByRole('button',{name:'Supprimer la page'}).count(),0);
-   await historical.locator('summary').click();
-  }
-  await row.locator('summary').click();
-  await row.getByRole('button',{name:'Supprimer la page'}).click();
-  assert.equal(await row.count(),0,'Created general page disappears after confirmation');
-  await page.reload({waitUntil:'domcontentloaded'});
-  await page.locator('[data-tab="pages"]').click();
-  assert.equal(await page.locator('.general-page-row').filter({hasText:title}).count(),0,'Deleted general page stays deleted after reload');
-
-  await page.locator('[data-tab="celebrations"]').click();
-  title='Suppression test étape '+width;
-  await page.getByRole('button',{name:'＋ Page'}).click();
-  const extra=page.locator('.general-page-row').filter({hasText:title});
-  await extra.waitFor();
-  assert.equal(await extra.getByLabel('Options de la page '+title).count(),1);
-  await extra.locator('summary').click();
-  await extra.getByRole('button',{name:'Supprimer la page'}).click();
-  assert.equal(await extra.count(),0,'New celebration page removed');
-  assert.equal(await page.locator('#workspace .list .item').filter({hasText:'Mercredi'}).count(),1,'Historic Wednesday remains');
-  // Check 2-column editing layout and plus/buttons are aligned on narrow phones.
-  // Create the fixture with DOM events: this assertion is about layout, not click hit-testing.
-  await page.locator('.section-insert .section-add-blue').last().evaluate(el=>el.click());
-  await page.locator('.section-insert-choices:not([hidden])').getByRole('button',{name:'Deux colonnes'}).evaluate(el=>el.click());
-  const two=page.locator('.content-section[data-layout="columns"]').last();
-  await two.waitFor();
-  const rects=await two.evaluate(el=>{
-   const rect=n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,centerX:r.x+r.width/2}};
-   const area=el.querySelector(':scope > .section-columns');
-   const columns=[...area.querySelectorAll(':scope > .section-column')];
-   return {layout:getComputedStyle(area).flexDirection,
-    sections:columns.map(x=>({box:rect(x),add:rect(x.querySelector('.section-add-green')),buttons:rect(x.querySelector('.section-column-actions'))})),
-    toolbar:rect(el.querySelector(':scope > .section-root-actions')),
-    root:rect(el)};
-  });
-  assert.equal(rects.sections.length,2);
-  if(width===390){
-   assert.equal(rects.layout,'column','two mobile columns stack');
-   assert.ok(rects.sections[1].box.y>=rects.sections[0].box.bottom-1,'second column sits under first');
-   assert.ok(rects.toolbar.bottom<=rects.sections[0].box.y+2,'layout and delete icons stay above the columns');
-   for(const section of rects.sections){
-    assert.ok(Math.abs(section.add.centerX-section.box.centerX)<5,'green plus centered on its column');
-    assert.ok(section.add.y>=section.box.y&&section.add.bottom<=section.box.bottom,'plus belongs inside its column');
-    assert.ok(section.add.width>=42,'plus is touch-friendly');
+const days=['acces-libre','mercredi','jeudi','programme'].map((slug,i)=>({
+ id:(slug==='acces-libre'?'extra-'+('c'.repeat(36)):slug)+'-102',name:['Accès libre','Mercredi','Jeudi','Programme'][i],
+ group:'celebration',visibility:i===2?'hidden':'draft',
+ blocks:[{id:1,kind:'heading',text:'CONTENU '+slug},{id:2,kind:'section',layout:'columns',
+  columns:[[{id:3,kind:'text',text:'Colonne gauche'}],[{id:4,kind:'text',text:'Colonne droite'}]]}]
+}));
+const privateDay={...days[1],id:'page:550e8400-e29b-41d4-a716-446655440000',name:'Vendredi',celebrationId:'102',
+ privateManaged:true,accessPolicy:{mode:'ALL_PRIVATE_TYPES'},publicationStatus:'draft'};
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});
+try {
+ for(const width of [1280,390]){
+  const e=fixture([...days,privateDay]);
+  e.env.DB={prepare(sql){
+   assert.match(sql,/^SELECT /);
+   return {bind(){return this},async all(){
+    return {results:sql.includes('FROM celebrations_celebrations')?
+     [{id:102,archangel:'Gabriel',year:'2026–2027',status:'active'}]:[]};
+   }};
+  }};
+  const desktop=width>500;
+  const url=host+'/__editor/demo-preparation?celebration=102&tab='+(desktop?'celebrations':'pages');
+  const markup=await (await handlePreparationDemo(new Request(url),e.env)).text();
+  const cookie=await testCookie(e.env);
+  const tab=await browser.newPage({viewport:{width,height:840},isMobile:!desktop,hasTouch:!desktop});
+  tab.setDefaultTimeout(7500);
+  const errors=[],commands=[],added=[];
+  tab.on('pageerror',error=>errors.push(error.message));
+  let canonicalOrder,deletedPrivate=false,legacyDeletes=0;
+  await tab.route('**/*',async route=>{
+   const request=route.request(),u=new URL(request.url());
+   if(u.origin!==host)return route.abort();
+   if(u.pathname==='/__editor/demo-preparation')return route.fulfill({contentType:'text/html',body:markup});
+   if(u.pathname==='/api/site-identity')return route.fulfill({json:{ok:true,revision:e.get().version,memberAccessUiEnabled:true}});
+   if(u.pathname==='/api/admin/editor-session')return route.fulfill({json:{ok:true,token:'a'.repeat(64),expires_at:new Date(Date.now()+3600000).toISOString()}});
+   if(['/api/editor-open-draft','/api/editor-publication'].includes(u.pathname)){
+    if(request.postData()?.includes('delete-page'))legacyDeletes++;
+    const handler=u.pathname==='/api/editor-open-draft'?handleServerDraft:handleEditorPublication;
+    const r=await handler(new Request(u,{method:request.method(),
+     headers:{cookie,origin:host,'content-type':'application/json'},body:request.method()==='POST'?request.postData():undefined}),e.env);
+    return route.fulfill({status:r.status,contentType:'application/json',body:await r.text()});
    }
-  }else{
-   assert.ok(rects.sections[1].box.x>=rects.sections[0].box.right-2,'desktop columns stay side by side');
+   if(u.pathname==='/api/admin/private-editor'){
+    const record=e.get().drafts['102'];record.pages.push(...added);
+    if(deletedPrivate)record.pages=record.pages.filter(p=>p.id!==privateDay.id);
+    let createdPageId;
+    if(request.method()==='POST'){
+     const command=JSON.parse(request.postData());commands.push(command);
+     if(command.action==='delete'){
+      assert.equal(command.id,privateDay.id);assert.equal(command.expectedRevision,e.get().version);
+      deletedPrivate=true;record.pages=record.pages.filter(p=>p.id!==privateDay.id);
+     }else if(command.action==='move-celebration-page'){
+      canonicalOrder=insertCelebrationPage(record.pages,canonicalOrder,command.id,command.neighborId,command.before,command.expectedOrder);
+      assert.ok(canonicalOrder);
+     }else if(command.action==='duplicate-page'){
+      const source=record.pages.find(p=>p.id===command.id);
+      assert.equal(source.privateManaged,true);
+      createdPageId='page:duplicate-private';
+      const copy={...structuredClone(source),id:createdPageId,name:command.name};
+      added.push(copy);record.pages.push(copy);
+     }else assert.fail(command.action);
+    }
+    record.pages=orderCelebrationPages(record.pages,canonicalOrder);
+    return route.fulfill({json:{ok:true,revision:e.get().version,record,pageReleases:[],spaceReleases:[],
+     celebrationVisibility:'published',celebrationAccessPolicy:{mode:'PUBLIC'},
+     languageRegistry:{languages:[{id:'fr',name:'Français',active:true}]},createdPageId}});
+   }
+   if(u.pathname==='/api/editor-media')return route.fulfill({json:{ok:true,items:[]}});
+   return route.fulfill({status:404,body:'test'});
+  });
+  await tab.goto(url,{waitUntil:'domcontentloaded'});
+  const row=pageId=>tab.locator('.general-page-row').filter({has:tab.locator('button[data-page-id="'+pageId+'"]')});
+  async function options(pageId){
+   const menu=row(pageId).locator('summary');
+   if(desktop)await menu.hover();else if(!await menu.evaluate(el=>el.parentElement.open))await menu.tap();
+   return row(pageId);
   }
-  console.log('MOBILE_TWO_COLUMNS_CONTROL_ALIGNMENT_PASS',JSON.stringify({width,layout:rects.layout}));
+
+  const id=desktop?privateDay.id:ids.a;
+  const protectedId=desktop?'mercredi-102':ids.home;
+  await row(id).waitFor();
+  assert.equal(await (await options(protectedId)).getByText('Supprimer la page',{exact:true}).count(),0);
+  if(!desktop)await row(protectedId).locator('summary').tap();
+  async function dialog(){
+   await (await options(id)).getByRole('button',{name:'Supprimer la page',exact:true}).click();
+   const d=tab.getByRole('dialog',{name:'Supprimer la page'});
+   await d.waitFor();assert.match(await d.innerText(),/médiathèque/);return d;
+  }
+  await (await dialog()).getByRole('button',{name:'Annuler',exact:true}).click();
+  assert.equal(commands.length,0);assert.equal(legacyDeletes,0);assert.equal(await row(id).count(),1);
+  await (await dialog()).getByRole('button',{name:'Supprimer',exact:true}).click();
+  await tab.getByText('✓ Page supprimée.',{exact:true}).first().waitFor();
+  assert.equal(await row(id).count(),0);
+  assert.equal(desktop?deletedPrivate:legacyDeletes===1,true);
+  await tab.reload({waitUntil:'domcontentloaded'});
+  await row(protectedId).waitFor();
+  assert.equal(await row(id).count(),0);
   assert.deepEqual(errors,[]);
-  console.log('SERVER_PAGE_DELETE_PASS mobile='+(width===390)+' general=true extra=true historic_protected=true');
-  await context.close();
+  console.log('EDITOR_PAGE_DELETE_BROWSER_PASS '+width);
+  await tab.close();
  }
 }finally{await browser.close()}
