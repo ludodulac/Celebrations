@@ -26,6 +26,9 @@ export function createEditorDragModel({createSection}){
    if(!section||!Array.isArray(section.columns?.[columnIndex]))return false;
    destination=section.columns[columnIndex];
   }
+  return moveBetween(source,destination,anchorId,after);
+ }
+ function moveBetween(source,destination,anchorId,after){
   let index=destination.length;
   if(anchorId!==null&&anchorId!==undefined){
    const i=destination.findIndex(b=>String(b?.id)===String(anchorId));
@@ -39,6 +42,13 @@ export function createEditorDragModel({createSection}){
   source.array.splice(source.index,1);
   destination.splice(index,0,source.block);
   return true;
+ }
+ function moveSection(p,sectionId,anchorId=null,after=false){
+  const blocks=p?.blocks;
+  if(!Array.isArray(blocks))return false;
+  const index=blocks.findIndex(block=>block?.kind==='section'&&String(block.id)===String(sectionId));
+  if(index<0)return false;
+  return moveBetween({array:blocks,index,block:blocks[index]},blocks,anchorId,after);
  }
  function intoBlock(p,sourceId,targetId,after=true,createId){
   const original=locate(p,sourceId),destination=locate(p,targetId);
@@ -60,5 +70,5 @@ export function createEditorDragModel({createSection}){
  function pointerAllowed(event,preview){
   return !preview&&(event.pointerType!=='mouse'||event.button===0);
  }
- return {locate,move,intoBlock,pointerIntent,pointerAllowed};
+ return {locate,move,moveSection,intoBlock,pointerIntent,pointerAllowed};
 }

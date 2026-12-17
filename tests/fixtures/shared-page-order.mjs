@@ -12,11 +12,12 @@ const home=page(ids.home,'Accueil général'),a=page(ids.a,'Page A'),
 const general={homeId:ids.home,pages:[home,a,c,d,b,hidden,reserved]};
 const record={pages:[{id:'accueil-celebration-102',name:'Gabriel',group:'celebration',visibility:'published',
  blocks:[{id:1,kind:'text',text:'CONTENU PUBLIC DE TEST'}]}],celebrationDates:{},celebrationTimes:{}};
-export function fixture(){
+export function fixture(extraPages=[]){
  let snapshot={version:8,shared:structuredClone(general),drafts:{'102':structuredClone(record)},plans:[],
   published:{shared:{homeId:ids.home,pages:[home,a,c,d,b]},drafts:{'102':record},plans:[],
    celebrationVisibility:{'102':'published'},privatePageReleases:{[ids.private]:{celebrationId:'102'}}}};
  snapshot.shared.pages.find(p=>p.id===ids.a).blocks[0].text='Brouillon non publié';
+ snapshot.drafts['102'].pages.push(...structuredClone(extraPages));
  let etag=8,blockNext=false;
  const env={DB:{},ADMIN_PASSWORD_HASH:'7'.repeat(64),EDITOR_BUCKET:{
   async get(){return {etag:String(etag),body:true,text:async()=>JSON.stringify(snapshot)};},

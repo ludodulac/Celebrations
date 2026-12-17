@@ -1,6 +1,10 @@
 // Fixed visitor interface only. Editorial names, rich text and blocks never enter this catalogue.
 export const VISITOR_UI = {
  "fr": {
+  "Enregistrement audio": "Enregistrement audio",
+  "▶ Écouter l’audio": "▶ Écouter l’audio",
+  "Audio indisponible dans cet aperçu.": "Audio indisponible dans cet aperçu.",
+  "Ouvrir dans Google Drive": "Ouvrir dans Google Drive",
   "Activation de votre compte": "Activation de votre compte",
   "Réinitialisation du mot de passe": "Réinitialisation du mot de passe",
   "Le lien reçu est incomplet. Ouvrez le lien entier ou demandez-en un nouveau.": "Le lien reçu est incomplet. Ouvrez le lien entier ou demandez-en un nouveau.",
@@ -78,6 +82,10 @@ export const VISITOR_UI = {
   "Célébration introuvable": "Célébration introuvable"
  },
  "en": {
+  "Enregistrement audio": "Audio recording",
+  "▶ Écouter l’audio": "▶ Listen to the audio",
+  "Audio indisponible dans cet aperçu.": "Audio unavailable in this preview.",
+  "Ouvrir dans Google Drive": "Open in Google Drive",
   "Activation de votre compte": "Activate your account",
   "Réinitialisation du mot de passe": "Reset your password",
   "Le lien reçu est incomplet. Ouvrez le lien entier ou demandez-en un nouveau.": "The link is incomplete. Open the full link or request a new one.",
@@ -155,6 +163,10 @@ export const VISITOR_UI = {
   "Célébration introuvable": "Celebration not found"
  },
  "es": {
+  "Enregistrement audio": "Grabación de audio",
+  "▶ Écouter l’audio": "▶ Escuchar el audio",
+  "Audio indisponible dans cet aperçu.": "Audio no disponible en esta vista previa.",
+  "Ouvrir dans Google Drive": "Abrir en Google Drive",
   "Choisir la langue": "Elegir idioma",
   "⌂ Accueil": "⌂ Inicio",
   "✧ Célébrations": "✧ Celebraciones",
@@ -224,6 +236,10 @@ export const VISITOR_UI = {
   "Célébration introuvable": "Celebración no encontrada"
  },
  "de": {
+  "Enregistrement audio": "Audioaufnahme",
+  "▶ Écouter l’audio": "▶ Audio anhören",
+  "Audio indisponible dans cet aperçu.": "Audio in dieser Vorschau nicht verfügbar.",
+  "Ouvrir dans Google Drive": "In Google Drive öffnen",
   "Choisir la langue": "Sprache wählen",
   "⌂ Accueil": "⌂ Startseite",
   "✧ Célébrations": "✧ Feiern",
@@ -293,6 +309,10 @@ export const VISITOR_UI = {
   "Célébration introuvable": "Feier nicht gefunden"
  },
  "pt": {
+  "Enregistrement audio": "Gravação de áudio",
+  "▶ Écouter l’audio": "▶ Ouvir o áudio",
+  "Audio indisponible dans cet aperçu.": "Áudio indisponível nesta pré-visualização.",
+  "Ouvrir dans Google Drive": "Abrir no Google Drive",
   "Choisir la langue": "Escolher idioma",
   "⌂ Accueil": "⌂ Início",
   "✧ Célébrations": "✧ Celebrações",

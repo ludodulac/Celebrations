@@ -554,3 +554,39 @@ test('moving default and extra pages is order-only for public visitors and entit
   assert.deepEqual(publicSnapshot(f.state,'41').record.pages.map(p=>p.id),[extra,'mercredi-41','accueil-celebration-41']);
  }finally{f.close()}
 });
+
+test('Duplicating a private weekday page copies its content and policy, but never its release',async()=>{
+ const f=await fixture();try{
+  const fixed='mercredi-41';
+  assert.equal((await f.send({action:'save',pages:[{id:fixed,
+   name:'Mercredi',menuLabel:'Mercredi (original)',accessPolicy:policy,
+   blocks:[{id:'src-section',kind:'section',columns:[[{id:'src-text',kind:'text',text:'AVANT'},{id:'src-audio',kind:'audio',src:'/media/original.mp3'}],[{id:'src-text2',kind:'text',text:'APRÈS'}]]}]}]})).status,200);
+  assert.equal((await f.publish('page',fixed)).status,200);
+  const old=structuredClone(f.state.drafts['41'].pages.find(x=>x.id===fixed));
+  const published=structuredClone(f.state.published),batches=f.batches;
+  const command={action:'duplicate-page',id:fixed,name:'Nouvelle journée'};
+  assert.equal((await f.send(command,PART)).status,401);
+  assert.equal((await f.send({...command,expectedRevision:0})).status,409);
+  assert.equal((await f.send({...command,name:'mercredi (original)'})).status,409);
+  assert.equal((await f.send({...command,accessPolicy:pubPolicy})).status,400);
+  const copied=await f.send(command);
+  assert.equal(copied.status,200,JSON.stringify(copied));
+  const id=copied.createdPageId,copy=f.state.drafts['41'].pages.find(p=>p.id===id);
+  assert.match(id,/^page:/);
+  assert.equal(copy.name,command.name);assert.equal(copy.menuLabel,undefined);
+  assert.equal(copy.visibility,'draft');assert.equal(copy.publicationStatus,'draft');
+  assert.deepEqual(copy.accessPolicy,policy);
+  const withoutIds=x=>JSON.parse(JSON.stringify(x,(key,v)=>key==='id'?undefined:v));
+  assert.deepEqual(withoutIds(copy.blocks),withoutIds(old.blocks));
+  assert.match(copy.blocks[0].id,/^block-/);
+  assert.notEqual(copy.blocks[0].columns[0][1].id,old.blocks[0].columns[0][1].id);
+  assert.deepEqual(f.state.drafts['41'].pages.find(p=>p.id===fixed),old);
+  assert.deepEqual(f.state.published,published);
+  assert.equal(f.batches,batches);
+  assert.equal((await f.member(id)).status,404);
+  assert.equal((await f.member(fixed)).status,200);
+  assert.equal((await f.send({action:'rename-menu',id,menuLabel:'Nouvelle journée renommée'})).status,200);
+  assert.equal(f.state.drafts['41'].pages.find(p=>p.id===id).menuLabel,'Nouvelle journée renommée');
+  assert.equal((await f.member(id)).status,404);
+ }finally{f.close()}
+});

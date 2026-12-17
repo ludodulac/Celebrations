@@ -184,3 +184,25 @@ test('M11: undo policy and drag model are entirely local, no network nor publica
  assert.doesNotMatch(section,/serverSave\(/);
  assert.equal(SERVER_EDITOR_SYNC.includes('resetUndoHistory()'),true);
 });
+
+test('whole sections reorder at the root without changing their nested layout, media or visibility',()=>{
+ const p=pageFixture(),[title,section,file]=p.blocks;
+ const snapshot=JSON.stringify(section),originalColumns=section.columns;
+ assert.equal(drag.moveSection(p,'zone','doc',true),true);
+ assert.deepEqual(p.blocks,[title,file,section]);
+ assert.equal(drag.moveSection(p,'zone','heading',false),true);
+ assert.strictEqual(p.blocks[0],section);
+ assert.strictEqual(section.columns,originalColumns);
+ assert.equal(JSON.stringify(section),snapshot);
+ assert.equal(drag.moveSection(p,'zone',null),true);
+ assert.deepEqual(p.blocks,[title,file,section]);
+});
+test('a section cannot be nested, dragged from a missing root or moved to itself',()=>{
+ const p=pageFixture(),before=JSON.stringify(p);
+ assert.equal(drag.moveSection(p,'zone','picture'),false,'nested ID is not a root anchor');
+ assert.equal(drag.moveSection(p,'zone','zone'),false);
+ assert.equal(drag.moveSection(p,'zone','heading',true),false,'already follows the heading');
+ assert.equal(drag.moveSection(p,'zone','missing'),false);
+ assert.equal(drag.moveSection(p,'picture',null),false);
+ assert.equal(JSON.stringify(p),before);
+});

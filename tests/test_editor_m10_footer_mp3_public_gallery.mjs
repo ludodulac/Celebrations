@@ -97,7 +97,7 @@ test('M10: an MP3 player is insertable with title, matching the existing visitor
  assert.match(DEMO_CLIENT,/\['Lecteur audio','audio'\]/);
  assert.match(DEMO_CLIENT,/const section=editorBlockModel\.createSection\(uniqueBlockId\(\),'single',\[\[audio\],\[\]\]\)/);
  assert.match(DEMO_CLIENT,/function attachChosenAudio\(record\)/);
- assert.match(DEMO_CLIENT,/chosenBlock\.src=src;delete chosenBlock\.remoteKey/);
+ assert.match(DEMO_CLIENT,/selectAudioSource\(chosenBlock,src,record\.name\)/);
  assert.match(DEMO_CLIENT,/title=n\('label','audio-title-field','Titre de l’audio'\)/);
  assert.match(TRIAL_SITE_CLIENT,/else if\(b.kind==='audio'\)/);
  assert.match(TRIAL_SITE_CLIENT,/audio\.controls=true/);

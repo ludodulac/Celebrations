@@ -1,3 +1,4 @@
+import {DRIVE_AUDIO_STYLE} from '../drive-audio.mjs';
 // M13 — Explicit layering; the array order IS the historical cascade.
 // Do not reorder or merge overrides without a new pixel-level approval.
 import {CSS_01_FOUNDATIONS} from './01-foundations.mjs';
@@ -29,4 +30,4 @@ const HOME_VIEWPORT_PREVIEW_CSS = `
 .m048-home-images .m048-image-field{min-width:0}
 @media(max-width:700px){.m048-home-images{grid-template-columns:minmax(0,1fr)}}
 `;
-export const ADMIN_STYLE = [CSS_01_FOUNDATIONS,CSS_02_BLOCK_CONTROLS,CSS_03_THEMES_PAGES_MEDIA,CSS_04_SECTION_COMPOSER,CSS_05_GUIDE_PUBLICATION,CSS_06_LIBRARY_DIALOGS,CSS_07_DRAG_RESOURCES,CSS_08_COLUMN_OVERRIDES].join('') + HOME_VIEWPORT_PREVIEW_CSS;
+export const ADMIN_STYLE = [CSS_01_FOUNDATIONS,CSS_02_BLOCK_CONTROLS,CSS_03_THEMES_PAGES_MEDIA,CSS_04_SECTION_COMPOSER,CSS_05_GUIDE_PUBLICATION,CSS_06_LIBRARY_DIALOGS,CSS_07_DRAG_RESOURCES,CSS_08_COLUMN_OVERRIDES].join('') + HOME_VIEWPORT_PREVIEW_CSS + DRIVE_AUDIO_STYLE;

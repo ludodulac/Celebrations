@@ -44,8 +44,9 @@ test('the visible page menu label can be renamed from one ⋯ control without ch
 test('the MP3 block editor exposes a title and ONE picker without placeholder paragraphs',()=>{
  const audio=code.slice(code.indexOf("if(x.kind==='audio'){"),code.indexOf("if(x.kind==='video'){"));
  assert.match(audio,/Titre de l’audio/);
- assert.match(audio,/Choisir un MP3/);
+ assert.match(audio,/Choisir un audio dans la médiathèque/);
  assert.match(audio,/audio\.controls=true/);
+ assert.match(audio,/Lien Google Drive/);
  assert.doesNotMatch(audio,/wrap\.append\(n\('strong'/);
  assert.doesNotMatch(audio,/Choisissez un MP3 dans la bibliothèque/);
 });

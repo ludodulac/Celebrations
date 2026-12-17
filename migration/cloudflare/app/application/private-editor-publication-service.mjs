@@ -9,11 +9,14 @@ import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslat
 import {loadSevenStageContent} from '../../editor-demo-preparation-page.mjs';
 import {missingCelebrationPages,celebrationStageOf} from '../domain/celebration-standard-pages.mjs';
 import {orderCelebrationPages,adjacentCelebrationOrder,insertCelebrationPage} from '../domain/celebration-page-order.mjs';
+import {createBlockModel} from '../domain/editor-block-model.mjs';
 import {managedPage} from '../security/private-editor-boundary.mjs';
 import {acknowledgePrivateRelease,privateReleaseReady,validCelebrationId} from '../persistence/private-release-fence.mjs';
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const own=(x,k)=>Object.hasOwn(x??{},k);
 const copy=x=>structuredClone(x);
+const {duplicateData}=createBlockModel();
+const duplicateBlocks=data=>(data||[]).map(block=>duplicateData(block,()=>'block-'+crypto.randomUUID(),copy,()=>{}));
 const stable=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._-]{0,253}$/.test(x)&&
  !['constructor','prototype','__proto__'].includes(x);
 const q=(db,sql,...args)=>db.prepare(sql).bind(...args);
@@ -543,10 +546,10 @@ export async function handlePrivateEditorCommand(request,env){
   if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return reply({ok:false,error:'Format invalide'},415);
   const raw=await request.text();if(raw.length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Commande trop volumineuse');
   let b;try{b=JSON.parse(raw)}catch{invalid()}
-  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','change-version','rename-menu','move-celebration-page'].includes(b.action))invalid();
+  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','duplicate-page','change-version','rename-menu','move-celebration-page'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction','before','expectedOrder']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'duplicate-page':['id','name'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction','before','expectedOrder']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -562,7 +565,7 @@ export async function handlePrivateEditorCommand(request,env){
   if(b.action==='ensure-standard-pages')return await ensureCanonicalPages(env,current,cid);
   if(b.action==='create-celebration')return await createCanonicalCelebration(env,current,cid,b,actor);
   if(b.action==='duplicate-version')return await duplicateCanonicalVersion(env,current,cid,b,known,registry);
-  const idMap=Object.create(null);let changed=false;
+  const idMap=Object.create(null);let changed=false,createdPageId=null;
   if(b.action==='reconcile'){
    // Only the current trusted canonical snapshot can be acknowledged.
    await acknowledgePrivateRelease(env.DB,state.published,cid,state.publishedRevision,releasedSpaces(state.published,cid));
@@ -582,6 +585,22 @@ export async function handlePrivateEditorCommand(request,env){
    // This is navigation metadata only, not a new private-release epoch.
    state.publishedRevision=(state.publishedRevision??0)+1;
    state.publishedAt=new Date().toISOString();
+  }else if(b.action==='duplicate-page'){
+   if(!stable(b.id))invalid();
+   const title=privateMenuLabel(b.name),record=state.drafts[cid];
+   const pages=record?.pages;
+   const source=pages?.find(p=>p.id===b.id);
+   if(!source||source.privateManaged!==true||source.spaceId)missing();
+   const lower=title.toLocaleLowerCase('fr');
+   if([...pages,...(state.shared?.pages||[])].some(p=>p.group===source.group&&p.placement===source.placement&&
+    [p.name,p.menuLabel].some(label=>String(label||'').trim().toLocaleLowerCase('fr')===lower)))conflict();
+   createdPageId=allocate('draft-page:'+crypto.randomUUID(),'page',null,indexIds(state).pages,idMap);
+   const translations=source.translations&&Object.fromEntries(Object.entries(source.translations).map(([lang,version])=>
+    [lang,{...version,blocks:duplicateBlocks(version.blocks)}]));
+   const draft=pageDraft({...source,name:title,menuLabel:undefined,blocks:duplicateBlocks(source.blocks),translations},
+    null,createdPageId,cid,null,known,registry);
+   pages.splice(pages.indexOf(source)+1,0,draft);
+   // No release or membership data is copied. The source remains untouched.
   }else if(b.action==='rename-menu'){
    if(!stable(b.id)||own(b,'spaceId')&&!stable(b.spaceId))invalid();
    const label=privateMenuLabel(b.menuLabel),record=state.drafts[cid];
@@ -640,6 +659,6 @@ export async function handlePrivateEditorCommand(request,env){
   }
   const target=cid,result=readResult(state,target);
   result.privateReleaseReady=await privateReleaseReady(env.DB,state.published,target,state.publishedRevision,releasedSpaces(state.published,target));
-  return reply({...result,idMap});
+  return reply({...result,idMap,...(createdPageId?{createdPageId}:{})});
  }catch(e){return reply({ok:false,error:e.status?e.message:e instanceof TypeError?'Modèle invalide':'Service indisponible'},e.status??(e instanceof TypeError?400:503))}
 }
