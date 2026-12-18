@@ -58,17 +58,41 @@ const goto=async(page,url)=>{
  const response=await page.goto(url);if(response)assert.equal(response.status(),200);
  assert.equal(await page.getByText(draft,{exact:true}).count(),0);
 };
+const assertReveal=async(page,label,value)=>{
+ const field=page.getByLabel(label,{exact:true});
+ const show=page.getByRole('button',{name:'Afficher : '+label,exact:true});
+ const hide=page.getByRole('button',{name:'Masquer : '+label,exact:true});
+ assert.equal(await field.getAttribute('type'),'password');
+ assert.equal(await field.inputValue(),'');
+ assert.equal(await show.getAttribute('aria-controls'),await field.getAttribute('id'));
+ assert.equal(await show.getAttribute('type'),'button');
+ assert.ok((await show.boundingBox()).width>=48&&(await show.boundingBox()).height>=48);
+ const auto=await field.getAttribute('autocomplete');
+ await field.fill(value);
+ const touch=await page.evaluate(()=>navigator.maxTouchPoints>0);
+ if(touch)await show.tap();else await show.press('Enter');
+ assert.equal(await field.getAttribute('type'),'text');
+ assert.equal(await field.getAttribute('spellcheck'),'false');
+ assert.equal(await field.getAttribute('autocorrect'),'off');
+ assert.equal(await field.getAttribute('autocapitalize'),'none');
+ assert.equal(await field.inputValue(),value);
+ assert.equal(await page.locator('.member-secret-field input[type=text]').count(),1);
+ if(touch)await hide.tap();else await hide.press('Space');
+ assert.equal(await field.getAttribute('type'),'password');
+ assert.equal(await field.inputValue(),value);
+ assert.equal(await field.getAttribute('autocomplete'),auto);
+};
 const fillActivation=async page=>{
- await page.getByLabel('Nouveau mot de passe',{exact:true}).fill(password);
- await page.getByLabel('Confirmer le mot de passe',{exact:true}).fill(password);
+ await assertReveal(page,'Nouveau mot de passe',password);
+ await assertReveal(page,'Confirmer le mot de passe',password);
  assert.equal(await page.locator('.member-activation select').count(),1);
  await page.getByLabel('Question de sécurité',{exact:true}).selectOption('first_school');
- await page.getByLabel('Votre réponse',{exact:true}).fill('réponse fictive');
+ await assertReveal(page,'Votre réponse','réponse fictive');
  await page.getByRole('button',{name:'Enregistrer mon mot de passe',exact:true}).click();
 };
 const doLogin=async(page,invited)=>{
  await page.getByLabel('Adresse e-mail',{exact:true}).fill(invited.email);
- await page.getByLabel('Mot de passe',{exact:true}).fill(password);
+ await assertReveal(page,'Mot de passe',password);
  await page.getByRole('button',{name:'Se connecter',exact:true}).click();
  await page.getByText('Vous êtes connecté. Aucune page n’est actuellement accessible à votre compte.',{exact:true}).waitFor();
 };
@@ -154,8 +178,8 @@ try{
   }
   const reset=await fixture.issueReset(first.email);
   await goto(page,manualLink(reset).replace('#activate=','#reset='));
-  await page.getByLabel('Nouveau mot de passe',{exact:true}).fill(password);
-  await page.getByLabel('Confirmer le mot de passe',{exact:true}).fill(password);
+  await assertReveal(page,'Nouveau mot de passe',password);
+  await assertReveal(page,'Confirmer le mot de passe',password);
   assert.equal(await page.locator('.member-activation select').count(),0);
   await page.getByRole('button',{name:'Enregistrer mon mot de passe',exact:true}).click();
   await page.getByText('Mot de passe enregistré. Vous pouvez vous connecter.',{exact:true}).waitFor();
