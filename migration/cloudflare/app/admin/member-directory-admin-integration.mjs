@@ -308,25 +308,27 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
   {
    const historical=data.access?.status==='historical_unlinked';
    const reset=historical||data.access?.status==='active';
-   const renewal=data.access?.status==='invited';
+   const renewal=data.access?.status==='invited',revoked=data.access?.status==='revoked';
    const action=historical?'restore_historical_member':reset?'reset_member_password':'invite_member';
    const inviteLabel=historical?'Récupérer l’ancien compte':reset?'Générer un lien de réinitialisation':
-    renewal?'Renouveler le lien d’activation':'Générer le lien d’activation';
+    revoked?'Rétablir l’accès':renewal?'Renouveler le lien d’activation':'Générer le lien d’activation';
    const inviteError=n('p');inviteError.setAttribute('role','alert');
    const invite=b(inviteLabel,async()=>{
     const checked=await adminDialog(doc,{
-     title:historical?'Récupérer l’ancien compte':'Vérification administrative',
+     title:historical?'Récupérer l’ancien compte':revoked?'Rétablir l’accès':'Vérification administrative',
      message:historical?
       'Vérifiez par un autre moyen que la fiche et l’ancien compte appartiennent à la même personne. Son mot de passe ne changera que si elle utilise le lien de réinitialisation.':
       'Confirmez que vous avez vérifié l’identité de cette personne, au-delà de son adresse e-mail.'+
-      (renewal?' Vérifiez l’adresse destinataire : '+data.person.emailNormalized+'. Le nouveau lien annulera le précédent.':''),
+      (revoked?' Confirmez que cette personne doit retrouver son accès et vérifiez son adresse : '+data.person.emailNormalized+'.':
+       renewal?' Vérifiez l’adresse destinataire : '+data.person.emailNormalized+'. Le nouveau lien annulera le précédent.':''),
      fields:historical?[verificationField]:[],confirm:historical?'Rattacher et générer le lien':'Générer le lien'});
     if(!checked)return;
     inviteError.textContent='';
     let share=null,alreadyActive=false;
     const completed=await run(async()=>{
      const response=await call({method:'POST',action,personId:id,verified:true,
-      ...(historical||renewal?{expectedEmail:data.person.emailNormalized}:{}),
+      ...(historical||renewal||revoked?{expectedEmail:data.person.emailNormalized}:{}),
+      ...(revoked?{reactivate:true}:{}),
       ...(historical?{verificationMethod:checked.method}:{})});
      const result=response.result??response;
      if(result.status==='active'&&!reset){alreadyActive=true;return;}

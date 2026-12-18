@@ -28,7 +28,7 @@ try{
    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.testSharing.copies.push(text);}}});
    window.open=(url,target,features)=>{window.testSharing.drafts.push({url,target,features});return null;};
   });
-  const errors=[];const mutations=[];let invited=false,deleted=false;
+  const errors=[];const mutations=[];let invited=false,revoked=false,deleted=false;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url());
@@ -44,15 +44,16 @@ try{
       deleted=true;
       return route.fulfill({json:{ok:true,result:{deleted:true}}});
      }
+     if(command.action==='revoke_member'){revoked=true;return route.fulfill({json:{ok:true,result:{status:'revoked'}}});}
      if(command.action!=='invite_member')return route.fulfill({status:405,json:{ok:false,error:'Test: unexpected action'}});
-     invited=true;
+     invited=true;revoked=false;
      return route.fulfill({json:{ok:true,result:{status:'invited',activationToken:'e'.repeat(64),email:people[0].emailNormalized,validForHours:120}}});
     }
     const action=u.searchParams.get('action');
     if(action==='pending_claims')return route.fulfill({json:{ok:true,data:[]}});
     if(action==='person_detail'){
      const person=people.find(p=>p.id===u.searchParams.get('personId'));
-     return route.fulfill({json:{ok:true,data:{person,access:{status:invited?'invited':'not_invited'},
+     return route.fulfill({json:{ok:true,data:{person,access:{status:revoked?'revoked':invited?'invited':'not_invited'},
       celebrations:['102','103','104'].map(celebrationId=>({celebrationId}))}}});
     }
     const query=u.searchParams.get('search');
@@ -127,13 +128,25 @@ try{
   assert.equal(drafts[0].features,'noopener,noreferrer');
   assert.deepEqual(mutations.map(m=>m.action),['invite_member']);
   assert.ok(await detail.getByRole('button',{name:'Révoquer l’accès'}).isVisible());
+  await detail.getByRole('button',{name:'Révoquer l’accès'}).click();
+  await page.getByRole('dialog',{name:'Révoquer l’accès'}).getByRole('button',{name:'Révoquer',exact:true}).click();
+  await detail.getByRole('button',{name:'Rétablir l’accès',exact:true}).click();
+  const restoration=page.getByRole('dialog',{name:'Rétablir l’accès'});
+  assert.ok((await restoration.innerText()).includes(people[0].emailNormalized));
+  await restoration.getByRole('button',{name:'Annuler'}).click();
+  assert.equal(mutations.length,2);
+  await detail.getByRole('button',{name:'Rétablir l’accès',exact:true}).click();
+  await restoration.getByRole('button',{name:'Générer le lien',exact:true}).click();
+  await detail.getByRole('button',{name:'Copier le lien'}).waitFor();
+  assert.deepEqual(mutations.at(-1),{action:'invite_member',personId:people[0].id,verified:true,expectedEmail:people[0].emailNormalized,reactivate:true});
+  assert.equal((await page.evaluate(()=>window.testSharing)).drafts.length,1,'Restoration only creates a link');
   const remove=detail.getByRole('button',{name:'Supprimer le membre'});
   await remove.click();
   const confirmation=page.getByRole('dialog',{name:'Supprimer ce membre ?'});
   await confirmation.getByText(/toutes ses inscriptions et son compte membre seront supprimés/).waitFor();
   assert.equal(await confirmation.getByRole('button',{name:'Annuler'}).evaluate(el=>el===document.activeElement),true);
   await confirmation.getByRole('button',{name:'Annuler'}).click();
-  assert.deepEqual(mutations.map(m=>m.action),['invite_member']);
+  assert.deepEqual(mutations.map(m=>m.action),['invite_member','revoke_member','invite_member']);
   await remove.click();
   await confirmation.getByRole('button',{name:'Supprimer le membre'}).click();
   await page.getByText('Membre supprimé.',{exact:true}).waitFor();

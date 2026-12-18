@@ -452,3 +452,39 @@ test('A failure issuing the replacement rolls back the address reassignment and 
   assert.equal(f.sqlite.prepare("select id from celebrations_directory_admin_audit where action='member-invitation-email-corrected'").get(),undefined);
  }finally{mock.restore();f.sqlite.close()}
 });
+
+test('An explicitly verified re-invitation replaces a revoked unused invitation at the corrected address',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const old=await issueFromAdmin(f);
+  await revokeMember(f.env.DB,P,'operator@example.invalid');
+  await correctAddress(f);
+  for(const command of [invitation,{...invitation,expectedEmail:CORRECTED},{...invitation,expectedEmail:MAIL,reactivate:true},{...invitation,expectedEmail:CORRECTED,reactivate:true,send:false}]){
+   assert.equal((await adminMember(f,command)).status,409);
+   assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'revoked');
+  }
+  assert.equal((await adminMember(f,{...invitation,expectedEmail:CORRECTED,reactivate:true},{admin:false})).status,401);
+  const fresh=await issueFromAdmin(f,{...invitation,expectedEmail:CORRECTED,reactivate:true});
+  assert.equal(fresh.email,CORRECTED);
+  assert.equal(fresh.validForHours,120);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'invited');
+  assert.equal(f.sqlite.prepare('select count(*) AS n from celebrations_directory_person_celebrations where person_id=?').get(P).n,2);
+  assert.equal((await activateAt(f,MAIL,old.activationToken)).status,400);
+  assert.equal((await activateAt(f,CORRECTED,old.activationToken)).status,400);
+  assert.equal((await activateAt(f,CORRECTED,fresh.activationToken)).status,200);
+  assert.equal((await activateAt(f,CORRECTED,fresh.activationToken)).status,400);
+ }finally{mock.restore();f.sqlite.close();}
+});
+
+test('A revoked account with a password cannot be transferred through re-invitation',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const initial=await issueFromAdmin(f);
+  assert.equal((await activateAt(f,MAIL,initial.activationToken)).status,200);
+  await revokeMember(f.env.DB,P,'operator@example.invalid');
+  await correctAddress(f);
+  assert.equal((await adminMember(f,{...invitation,expectedEmail:CORRECTED,reactivate:true})).status,409);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'revoked');
+  assert.equal(f.sqlite.prepare('select email from celebrations_participants where email=?').get(CORRECTED),undefined);
+ }finally{mock.restore();f.sqlite.close();}
+});

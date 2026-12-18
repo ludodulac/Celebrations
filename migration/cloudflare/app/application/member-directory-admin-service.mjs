@@ -133,7 +133,7 @@ async function edit(directory,db,env,actor,b,{resolveCanonicalSpace}={}) {
     // Identity must never be inferred from a matching email address.
     if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
     return {result:await inviteMember(db,env,invalidId(b.personId),actor,
-      {send:b.send!==false,expectedEmail:b.expectedEmail}),audited:true};
+      {send:b.send!==false,expectedEmail:b.expectedEmail,reactivate:b.reactivate===true}),audited:true};
   }
   if(b.action==='restore_historical_member') {
     if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
