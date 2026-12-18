@@ -4,14 +4,15 @@ export const MEMBER_PAGE_FILE_PREFIX='/api/participant/page-file/';
 export const isMemberPageFilePath=path=>path.startsWith(MEMBER_PAGE_FILE_PREFIX);
 const FILE_SOURCE='/media/new/';
 const safeDocumentOrImage=name=>/\.(?:pdf|txt|docx|jpe?g|png|webp)$/i.test(name);
-const FILE_FIELDS=new Map([['button',['href']],['image',['src']],['video',['cover']]]);
+const safeAudio=name=>/\.(?:mp3|wav)$/i.test(name);
+const FILE_FIELDS=new Map([['button',['href']],['image',['src']],['video',['cover']],['audio',['src']]]);
 
-function editorFileName(value,origin){
+function editorFileName(value,origin,kind){
  if(typeof value!=='string'||value.startsWith('//'))return null;
  let url;try{url=new URL(value,origin);}catch{return null;}
  if(url.origin!==origin||url.username||url.password||!url.pathname.startsWith(FILE_SOURCE))return null;
  const filename=url.pathname.slice(FILE_SOURCE.length);
- return editorUploadFilename(filename)&&safeDocumentOrImage(filename)?filename:null;
+ return editorUploadFilename(filename)&&(kind==='audio'?safeAudio(filename):safeDocumentOrImage(filename))?filename:null;
 }
 function mapFileFields(blocks,origin,visit){
  for(const block of blocks||[]){
@@ -21,7 +22,7 @@ function mapFileFields(blocks,origin,visit){
   }
   const fields=FILE_FIELDS.get(block.kind)||[];
   for(const key of fields){
-   const filename=editorFileName(block[key],origin);
+   const filename=editorFileName(block[key],origin,block.kind);
    if(filename)visit(block,key,filename,new URL(block[key],origin));
   }
  }

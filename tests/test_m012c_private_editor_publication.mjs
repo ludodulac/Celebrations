@@ -6,7 +6,8 @@ import {createHmac} from 'node:crypto';
 import {sha256} from '../migration/cloudflare/auth-api.mjs';
 import {handlePrivateEditorCommand} from '../migration/cloudflare/app/application/private-editor-publication-service.mjs';
 import {createCanonicalPrivateLoaders} from '../migration/cloudflare/app/persistence/private-canonical-content.mjs';
-import {handleCanonicalPrivatePage,handleCanonicalPrivateListAll} from '../migration/cloudflare/app/application/private-content-read-service.mjs';
+import {handleCanonicalMemberPageFile,handleCanonicalPrivatePage,handleCanonicalPrivateListAll} from '../migration/cloudflare/app/application/private-content-read-service.mjs';
+import {handlePublicEditorUpload} from '../migration/cloudflare/public-upload-gateway.mjs';
 import {publicSnapshot,handleEditorPublication} from '../migration/cloudflare/editor-publication-api.mjs';
 import {handleServerDraft} from '../migration/cloudflare/editor-server-draft-api.mjs';
 import {EDITOR_SNAPSHOT_KEY} from '../migration/cloudflare/app/ports/editor-snapshot-contract.mjs';
@@ -589,4 +590,68 @@ test('Duplicating a private weekday page copies its content and policy, but neve
   assert.equal(f.state.drafts['41'].pages.find(p=>p.id===id).menuLabel,'Nouvelle journée renommée');
   assert.equal((await f.member(id)).status,404);
  }finally{f.close()}
+});
+
+test('A published member page plays its own uploaded MP3 without making it public',async()=>{
+ const f=await fixture();try{
+  const {root}=await f.create();
+  assert.equal((await f.publish('page',root)).status,200);
+  const old=structuredClone(f.state.drafts['41'].pages.find(p=>p.id===root));
+  const filename='00000000-0000-4000-8000-000000000022.mp3';
+  const src='/media/new/'+filename;
+  const drive='https://drive.google.com/file/d/FictionalAudioKey1234/view';
+  const audios=[{id:'audio-a',kind:'audio',text:'Chant fictif',src},
+   {id:'audio-b',kind:'audio',text:'Méditation fictive',src:drive}];
+  const otherContent=[
+   {id:'text',kind:'text',text:'Texte de test'},
+   {id:'image',kind:'image',src:'/media/new/00000000-0000-4000-8000-000000000033.jpg'},
+   {id:'video',kind:'video',href:'https://www.youtube.com/watch?v=Qwerty12345'},
+   {id:'link',kind:'button',text:'Document de test',href:'/media/new/00000000-0000-4000-8000-000000000044.pdf',download:true}
+  ];
+  let reads=0;
+  const get=f.env.EDITOR_BUCKET.get;
+  f.env.EDITOR_BUCKET.get=async(key,options)=>{
+   if(key===EDITOR_SNAPSHOT_KEY)return get(key,options);
+   assert.equal(key,'editor-trials/uploads/'+filename);
+   reads++;
+   assert.deepEqual(options?.range,{offset:0,length:4});
+   return {size:4,body:Uint8Array.of(73,68,51,0),httpMetadata:{contentType:'audio/mpeg'}};
+  };
+  f.env.EDITOR_BUCKET.head=async key=>{
+   assert.equal(key,'editor-trials/uploads/'+filename);return {size:8};
+  };
+  const path='/api/participant/page-file/'+filename;
+  const asset=(pageId=root,token=PART)=>handleCanonicalMemberPageFile(new Request(SITE+path+'?pageId='+pageId,{
+   headers:{range:'bytes=0-3',...(token?{cookie:'__Host-celebrations_member='+token}:{})}
+  }),f.env,{pageId,filename,languageId:'fr'});
+  assert.equal((await f.send({action:'save',pages:[{...old,blocks:[...audios,...otherContent]}]})).status,200);
+  assert.doesNotMatch(await (await f.member(root)).text(),/Chant fictif/);
+  assert.equal((await asset()).status,404);
+  assert.equal(reads,0);
+  assert.equal((await f.publish('page',root)).status,200);
+  const view=await (await f.member(root)).json();
+  assert.equal(view.blocks[0].src,path+'?pageId='+encodeURIComponent(root)+'&lang=fr');
+  assert.equal(view.blocks[1].src,drive);
+  assert.equal(view.blocks[2].text,otherContent[0].text);
+  assert.match(view.blocks[3].src,/page-file\/.*\.jpg/);
+  assert.equal(view.blocks[4].href,otherContent[2].href);
+  assert.match(view.blocks[5].href,/page-file\/.*\.pdf/);
+  assert.equal(view.blocks[5].download,true);
+  assert.doesNotMatch(JSON.stringify(publicSnapshot(f.state,'41')),/Chant fictif/);
+  assert.equal((await handlePublicEditorUpload(new Request(SITE+src),f.env)).status,404);
+  assert.equal((await asset(root,null)).status,404);
+  assert.equal((await asset('mercredi-41')).status,404);
+  assert.equal(reads,0);
+  const audio=await asset();
+  assert.equal(audio.status,206);
+  assert.equal(audio.headers.get('content-type'),'audio/mpeg');
+  assert.equal(audio.headers.get('content-disposition'),'inline');
+  assert.equal(audio.headers.get('content-range'),'bytes 0-3/8');
+  assert.match(audio.headers.get('cache-control'),/no-store/);
+  assert.deepEqual([...new Uint8Array(await audio.arrayBuffer())],[73,68,51,0]);
+  assert.equal(reads,1);
+  assert.equal((await f.send({action:'unpublish',kind:'page',id:root})).status,200);
+  assert.equal((await asset()).status,404);
+  assert.equal(reads,1);
+ }finally{f.close();}
 });

@@ -3483,6 +3483,22 @@ function pageWorkspace(group,mount=w){
  }
  const right=n('section'),head=n('div','editor-head'),info=n('div');
  head.append(info);right.append(head);
+ if(IS_STAGE&&!preview&&privateEdit?.isPublished()){
+  const edit=privateEdit;
+  const update=b('Publier les modifications',async()=>{
+   if(privateEdit!==edit||privateBusy)return;
+   const confirmed=await siteDialog({
+    title:'Publier les modifications',
+    message:'Mettre à jour la page « '+p.name+' » pour les personnes qui y ont déjà accès ? Les accès ne changent pas.',
+    confirm:'Publier'
+   });
+   if(confirmed&&privateEdit===edit&&edit.isPublished())await publishPrivatePage('publish');
+  },'sm');
+  update.disabled=privateBusy;
+  const publication=n('div','page-publish-banner');
+  publication.append(n('span','','Page réservée : Enregistrer garde un brouillon.'),update);
+  right.append(publication);
+ }
  if(IS_STAGE&&!preview&&['page','celebration'].includes(p.group)){
   const row=n('div','editor-language-row m020-settings');
   row.append(n('strong','','Réglages de la page'));
@@ -4761,7 +4777,7 @@ async function savePrivatePage(){
   const saved=await privateEdit.save({name:current.name,blocks:clone(current.blocks)});
   if(!saved||saved.id!==id)throw Error('Confirmation de page invalide');
   db.pages=[{...clone(saved),group:saved.group||'celebration'}];dirty=false;db._serverPending=false;
-  resetUndoHistory();el('save-btn').textContent='Enregistrer';render();status.textContent='✓ Page enregistrée.';
+  resetUndoHistory();el('save-btn').textContent='Enregistrer';render();status.textContent='✓ Page enregistrée en brouillon. La version visible n’a pas changé.';
   return true;
  }catch(e){status.textContent='❌ Enregistrement canonique refusé : '+(e.message||e);return false}
  finally{privateBusy=false;render();}
