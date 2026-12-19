@@ -4,6 +4,7 @@ const formats=new Map([
  ['image/png',{extension:'.png',type:'image',max:8_000_000}],
  ['image/webp',{extension:'.webp',type:'image',max:8_000_000}],
  ['application/pdf',{extension:'.pdf',type:'pdf',max:25_000_000}],
+ ['video/mp4',{extension:'.mp4',type:'video',max:25_000_000}],
  ['audio/mpeg',{extension:'.mp3',type:'audio',max:25_000_000}],
  ['audio/wav',{extension:'.wav',type:'audio',max:25_000_000}],
  ['text/plain',{extension:'.txt',type:'file',max:5_000_000,attachment:true}],
@@ -17,4 +18,13 @@ export const editorUploadPath=path=>typeof path==='string'&&path.startsWith('/me
 export function editorUploadResponseFormat(filename){
  for(const [mime,format] of formats)if(filename.endsWith(format.extension))return {...format,mime};
  return null;
+}
+
+// A browser may omit the MIME type. The upload paths still require an MP4
+// file-type box, not merely an extension or a caller-provided content type.
+export function hasMp4Header(buffer){
+ const bytes=new Uint8Array(buffer);
+ if(bytes.length<16||bytes[4]!==102||bytes[5]!==116||bytes[6]!==121||bytes[7]!==112)return false;
+ const size=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
+ return size>=16&&size<=bytes.length;
 }

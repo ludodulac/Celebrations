@@ -677,3 +677,40 @@ test('deleted private standard days are removed for members and not regenerated 
   assert.equal((await f.send({action:'save',pages:[initial]})).status,409);
  }finally{f.close()}
 });
+
+test('private MP4 links stream only for a member authorized to view the published video',async()=>{
+ const f=await fixture();try{
+  const {root}=await f.create();
+  const old=f.state.drafts['41'].pages.find(p=>p.id===root);
+  const filename='00000000-0000-4000-8000-000000000077.mp4',src='/media/new/'+filename;
+  const get=f.env.EDITOR_BUCKET.get;
+  let reads=0;
+  f.env.EDITOR_BUCKET.get=async(key,options)=>{
+   if(key===EDITOR_SNAPSHOT_KEY)return get(key,options);
+   assert.equal(key,'editor-trials/uploads/'+filename);
+   assert.deepEqual(options?.range,{offset:0,length:4});
+   reads++;
+   return {size:4,body:Uint8Array.of(0,0,0,24),httpMetadata:{contentType:'video/mp4'}};
+  };
+  f.env.EDITOR_BUCKET.head=async()=>({size:48000});
+  const path='/api/participant/page-file/'+filename;
+  const asset=(pageId=root,token=PART)=>handleCanonicalMemberPageFile(new Request(SITE+path+'?pageId='+pageId,{
+   headers:{range:'bytes=0-3',...(token?{cookie:'__Host-celebrations_member='+token}:{})}
+  }),f.env,{pageId,filename,languageId:'fr'});
+  assert.equal((await f.send({action:'save',pages:[{...old,blocks:[{kind:'video',text:'film privé',href:src}]}]})).status,200);
+  assert.equal((await asset()).status,404);
+  assert.equal((await f.publish('page',root)).status,200);
+  assert.match((await (await f.member(root)).json()).blocks[0].href,/^\/api\/participant\/page-file\/.*\.mp4\?pageId=/);
+  assert.equal((await asset(root,null)).status,404);
+  assert.equal((await asset('mercredi-41')).status,404);
+  assert.equal((await handlePublicEditorUpload(new Request(SITE+src),f.env)).status,404);
+  assert.equal(reads,0);
+  const video=await asset();
+  assert.equal(video.status,206);
+  assert.equal(video.headers.get('content-type'),'video/mp4');
+  assert.equal(video.headers.get('content-disposition'),'inline');
+  assert.equal(video.headers.get('content-range'),'bytes 0-3/48000');
+  assert.match(video.headers.get('cache-control'),/no-store/);
+  assert.equal(reads,1);
+ }finally{f.close()}
+});

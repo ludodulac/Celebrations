@@ -40,7 +40,7 @@ function simulation(){
  }
  const bucket={
   async createMultipartUpload(key,metadata){
-   assert.equal(metadata.httpMetadata.contentType,'audio/mpeg');
+   assert.equal(metadata.httpMetadata.contentType,key.endsWith('.mp4')?'video/mp4':'audio/mpeg');
    const uploadId='cloudflare-'+randomUUID();
    uploads.set(uploadId,{key,parts:new Map()});
    return session(key,uploadId);
@@ -152,7 +152,7 @@ test('client and API share the existing route, maintain <= 25 Mo normal upload',
  const server=text('migration/cloudflare/editor-publication-api.mjs');
  assert.match(client,/MAX_MP3_UPLOAD=200_000_000/);
  assert.match(client,/MP3_SINGLE_REQUEST=25_000_000/);
- assert.match(client,/async function uploadLargeMp3/);
+ assert.match(client,/async function uploadLargeMedia/);
  assert.match(client,/localStorage\.setItem\(localKey,JSON\.stringify\(saved\)\)/);
  assert.match(client,/command\('mpu-status'/);
  assert.match(client,/command\('mpu-complete'/);
@@ -161,7 +161,7 @@ test('client and API share the existing route, maintain <= 25 Mo normal upload',
  assert.match(server,/if\(size>26_000_000\)/,'Existing small upload has unchanged request guard');
  assert.match(text('migration/cloudflare/app/domain/editor-upload-formats.mjs'),
   /'audio\/mpeg',\{extension:'\.mp3',type:'audio',max:25_000_000\}/);
- assert.match(client,/Les MP3 peuvent être importés jusqu’à 200 Mo/);
+ assert.match(client,/Les MP3 et MP4 peuvent être importés jusqu’à 200 Mo/);
 });
 
 test('complete exact 200 MB transfer and verify SHA256 byte integrity',async()=>{
@@ -181,5 +181,33 @@ test('complete exact 200 MB transfer and verify SHA256 byte integrity',async()=>
  const stored=sim.objects.get('editor-trials/uploads/'+init.id+'.mp3');
  assert.equal(stored.byteLength,size);
  assert.equal(createHash('sha256').update(stored).digest('hex'),expected.digest('hex'));
+ assert.equal(sim.writes(),1);
+});
+
+test('MP4 shares resumable upload, rejects bad headers and finishes without publishing a page',async()=>{
+ const sim=simulation(),size=25_000_001,mime='video/mp4';
+ const tooLarge=await sim.call('mpu-start',{name:'Film.mp4',size:200_000_001,mime});
+ assert.equal(tooLarge.status,415);
+ const limit=await sim.call('mpu-start',{name:'Limite.mp4',size:200_000_000,mime});
+ assert.equal(limit.parts,20);
+ const init=await sim.call('mpu-start',{name:'Film.mp4',size,mime});
+ assert.equal(init.status,200);
+ const body={id:init.id,uploadId:init.uploadId,extension:'mp4'};
+ assert.equal((await sim.call('mpu-status',{...body,extension:'mp3'})).status,404);
+ const part=(n,chunk)=>sim.call('mpu-part',{...body,number:n,chunk},{'x-media-extension':'mp4'});
+ const first=new Uint8Array(10_000_000);
+ assert.equal((await part(1,first)).status,415);
+ first.set([0,0,0,24,102,116,121,112,105,115,111,109,0,0,0,1,105,115,111,109,109,112,52,49]);
+ const one=await part(1,first);
+ assert.equal(one.status,200);
+ assert.equal((await sim.call('mpu-status',body)).completed,false);
+ assert.equal(sim.getState().mediaCatalogue.length,0);
+ const parts=[one,await part(2,new Uint8Array(10_000_000)),await part(3,new Uint8Array(5_000_001))]
+  .map(({etag},i)=>({partNumber:i+1,etag}));
+ const result=await sim.call('mpu-complete',{...body,parts});
+ assert.equal(result.status,200);
+ assert.deepEqual(result.item,{id:'video|/media/new/'+init.id+'.mp4',type:'video',src:'/media/new/'+init.id+'.mp4',name:'Film.mp4',source:'uploaded',general:false});
+ assert.deepEqual(sim.getState().published,{});
+ assert.equal((await sim.call('mpu-status',body)).completed,true);
  assert.equal(sim.writes(),1);
 });

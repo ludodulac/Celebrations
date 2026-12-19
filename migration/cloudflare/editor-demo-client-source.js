@@ -224,7 +224,9 @@ async function importFiles(files){
   let success=0;const failures=[];
   for(const file of files){
    const mp3=/\.mp3$/i.test(file.name);
-   let actual=mp3&&!file.type?new File([file],file.name,{type:'audio/mpeg'}):file;
+   const mp4=/\.mp4$/i.test(file.name);
+   let actual=mp3&&!file.type?new File([file],file.name,{type:'audio/mpeg'}):
+    mp4&&(!file.type||file.type==='application/octet-stream')?new File([file],file.name,{type:'video/mp4'}):file;
    if(/^image\/(?:jpeg|png|webp)$/.test(file.type)){
     const stem=file.name.replace(/\.[^.]+$/,'');
     const entered=await sitePrompt('Nom de cette image dans la médiathèque (facultatif) :',stem);
@@ -574,19 +576,22 @@ function mediaUploadFeedback(percent,message){
  if(bar){bar.hidden=false;bar.value=percent}
  if(label){label.hidden=false;label.textContent=message}
 }
-// M025: MP3s above the old 25 Mo form limit travel in 10 Mo R2 parts.
-// Store only upload IDs and confirmed part ETags in this browser, not audio
+// MP3 and MP4 files above the old 25 Mo form limit travel in 10 Mo R2 parts.
+// Store only upload IDs and confirmed part ETags in this browser, not media
 // bytes, PINs or reusable credentials. Selecting the same file resumes them.
 const MAX_MP3_UPLOAD=200_000_000;
 const MP3_SINGLE_REQUEST=25_000_000;
-async function uploadLargeMp3(file,onProgress){
- if(file.size>MAX_MP3_UPLOAD)throw Error('MP3 trop volumineux (200 Mo maximum).');
+async function uploadLargeMedia(file,onProgress){
  const normalizedName=String(file.name||'');
- if(!/\.mp3$/i.test(normalizedName))throw Error('Choisissez un fichier MP3.');
+ const extension=normalizedName.match(/\.(mp3|mp4)$/i)?.[1].toLowerCase();
+ if(!extension)throw Error('Choisissez un fichier MP3 ou MP4.');
+ const label=extension.toUpperCase();
+ const fields=extension==='mp4'?{extension}:{};
+ if(file.size>MAX_MP3_UPLOAD)throw Error(label+' trop volumineux (200 Mo maximum).');
  const identity=[normalizedName,file.size,file.lastModified].join('|');
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity));
  const fingerprint=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
- const localKey='celebrations-mp3-resume-v1:'+fingerprint;
+ const localKey='celebrations-'+extension+'-resume-v1:'+fingerprint;
  let saved=null;
  try{saved=JSON.parse(localStorage.getItem(localKey)||'null')}catch{}
  const endpoint=action=>'/api/editor-media?action='+action;
@@ -594,11 +599,11 @@ async function uploadLargeMp3(file,onProgress){
   const response=await fetch(endpoint(action),{
    method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json'},
-   body:JSON.stringify(payload)
+   body:JSON.stringify({...payload,...fields})
   });
   const data=await response.json().catch(()=>({}));
   if(!response.ok||!data.ok){
-   const error=Error(data.error||'Erreur du transfert MP3 ('+response.status+').');
+   const error=Error(data.error||'Erreur du transfert '+label+' ('+response.status+').');
    error.status=response.status;throw error;
   }
   return data;
@@ -624,12 +629,12 @@ async function uploadLargeMp3(file,onProgress){
   }
  }
  if(!saved){
-  saved=await command('mpu-start',{name:normalizedName,size:file.size,mime:file.type||'audio/mpeg'});
+  saved=await command('mpu-start',{name:normalizedName,size:file.size,mime:file.type||(extension==='mp4'?'video/mp4':'audio/mpeg')});
   saved.uploaded={};keep();
  }
  const count=Math.ceil(file.size/saved.chunkSize);
  if(saved.chunkSize!==10_000_000||saved.parts!==count||count>20)
-  throw Error('Paramètres du transfert MP3 inattendus.');
+  throw Error('Paramètres du transfert '+label+' inattendus.');
  const verified=()=>Object.keys(saved.uploaded||{}).filter(key=>
   Number(key)>=1&&Number(key)<=count&&/^[a-f0-9]{32}$/i.test(saved.uploaded[key])).length;
  const progress=(number,loaded=0)=>{
@@ -641,7 +646,7 @@ async function uploadLargeMp3(file,onProgress){
   },0);
   const percent=Math.min(99,Math.floor((already+loaded)*100/file.size));
   if(onProgress)onProgress(percent);
-  mediaUploadFeedback(percent,'MP3 : '+percent+' % envoyés ('+verified()+'/'+count+' morceaux confirmés).');
+  mediaUploadFeedback(percent,label+' : '+percent+' % envoyés ('+verified()+'/'+count+' morceaux confirmés).');
  };
  for(let number=1;number<=count;number++){
   if(saved.uploaded?.[number]){progress(number);continue;}
@@ -655,9 +660,10 @@ async function uploadLargeMp3(file,onProgress){
      xhr.open('POST',endpoint('mpu-part'),true);
      xhr.withCredentials=true;xhr.responseType='json';
      xhr.setRequestHeader('content-type','application/octet-stream');
-     xhr.setRequestHeader('x-mp3-upload-id',saved.id);
-     xhr.setRequestHeader('x-mp3-r2-upload-id',saved.uploadId);
-     xhr.setRequestHeader('x-mp3-part-number',String(number));
+     xhr.setRequestHeader('x-'+(extension==='mp4'?'media':'mp3')+'-upload-id',saved.id);
+     xhr.setRequestHeader('x-'+(extension==='mp4'?'media':'mp3')+'-r2-upload-id',saved.uploadId);
+     xhr.setRequestHeader('x-'+(extension==='mp4'?'media':'mp3')+'-part-number',String(number));
+     if(extension==='mp4')xhr.setRequestHeader('x-media-extension',extension);
      xhr.upload.onprogress=event=>{
       if(event.lengthComputable)progress(number,Math.min(chunk.size,event.loaded));
      };
@@ -676,7 +682,7 @@ async function uploadLargeMp3(file,onProgress){
     error=null;break;
    }catch(e){error=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)))}
   }
-  if(error)throw Error(error.message+' Choisissez à nouveau ce même MP3 pour reprendre.');
+  if(error)throw Error(error.message+' Choisissez à nouveau ce même fichier pour reprendre.');
  }
  const parts=Array.from({length:count},(_,index)=>({
   partNumber:index+1,etag:saved.uploaded[index+1]
@@ -687,16 +693,16 @@ async function uploadLargeMp3(file,onProgress){
  catch(error){
   // R2 may have completed even when the response was lost. Never discard the
   // part manifest: reopening the same file can recheck and finalize safely.
-  throw Error(error.message+' Choisissez à nouveau ce MP3 pour terminer.');
+  throw Error(error.message+' Choisissez à nouveau ce fichier pour terminer.');
  }
  return {ok:true,item:finish(result),revision:result.revision};
 }
 async function uploadToMediaServer(file,onProgress=null){
- const mp3=/\.mp3$/i.test(String(file.name||''));
- if(mp3&&file.size>MAX_MP3_UPLOAD)
-  throw Error('MP3 trop volumineux : 200 Mo maximum.');
- if(mp3&&file.size>MP3_SINGLE_REQUEST){
-  const result=await uploadLargeMp3(file,onProgress);
+ const format=String(file.name||'').match(/\.(mp3|mp4)$/i)?.[1].toUpperCase();
+ if(format&&file.size>MAX_MP3_UPLOAD)
+  throw Error(format+' trop volumineux : 200 Mo maximum.');
+ if(format&&file.size>MP3_SINGLE_REQUEST){
+  const result=await uploadLargeMedia(file,onProgress);
   globalMedia=globalMedia.filter(x=>x.id!==result.item.id).concat({...result.item,canDelete:false});
   mediaRevision=result.revision;
   return result.item;
@@ -2241,7 +2247,13 @@ function block(x,p,items=p.blocks,section=null){
 
   const drivePreview=preview?siteVideoInfo(href):null;
   if(drivePreview?.provider==='drive')mountDriveDraftPreview(visual,href,drivePreview.embed,x.text,cover);
-  else if(cover){const img=n('img');img.src=cover;img.alt=x.text||'Vidéo';img.loading='lazy';visual.append(img)}
+  else if(/^\/media\/new\/[0-9a-f-]{36}\.mp4$/i.test(href)){
+   const player=n('video');player.src=href;player.controls=true;player.preload='none';
+   player.setAttribute('aria-label',x.text||'Vidéo');
+   player.style.width='100%';
+   if(cover)player.poster=cover;
+   visual.append(player);
+  }else if(cover){const img=n('img');img.src=cover;img.alt=x.text||'Vidéo';img.loading='lazy';visual.append(img)}
   else if(href)visual.append(websiteThumb(href,x.text||'Lien vidéo'));
   else visual.append(n('span','','▶ Vidéo'));
   box.append(visual);
@@ -3927,13 +3939,14 @@ function media(){
   select.value=mediaVideoTypeFilter;select.onchange=()=>{mediaVideoTypeFilter=select.value;render()};
   label.append(select);row.append(label);w.append(row);
  }
- const importButton=b(mediaCategory==='audios'?'＋ Importer un MP3':'＋ Importer',()=>{
+ const importButton=b(mediaCategory==='audios'?'＋ Importer un MP3':mediaCategory==='videos'?'＋ Importer un MP4':'＋ Importer',()=>{
   const picker=el('asset-file-picker');
-  picker.accept=mediaCategory==='audios'?'.mp3,audio/mpeg':
-   '.pdf,.txt,.docx,.jpg,.jpeg,.png,.webp,.mp3,.wav';
+  picker.accept=mediaCategory==='audios'?'.mp3,audio/mpeg':mediaCategory==='videos'?'.mp4,video/mp4':
+   '.pdf,.txt,.docx,.jpg,.jpeg,.png,.webp,.mp3,.wav,.mp4';
   picker.click();
  },'sm');
- if(mediaCategory==='audios')w.append(n('small','hint','MP3 : jusqu’à 200 Mo par fichier.'));
+ if(mediaCategory==='audios'||mediaCategory==='videos')w.append(n('small','hint',
+  (mediaCategory==='audios'?'MP3':'MP4')+' : jusqu’à 200 Mo par fichier.'));
  importButton.disabled=!IS_STAGE&&!storageReady;importButton.dataset.action='upload-file';w.append(importButton);
  {
   const label=n('p','media-upload-feedback',mediaUploadState?.message||'');
@@ -4279,7 +4292,7 @@ const GUIDE_TOPICS=[
    "Dans la médiathèque, choisissez une catégorie puis « + Importer ».",
    "Pour placer une image dans une page, ajoutez un élément Image puis utilisez « Images du site ».",
    "Pour associer un son, ajoutez un lecteur audio puis choisissez le fichier enregistré.",
-   "Les MP3 peuvent être importés jusqu’à 200 Mo. Pour les fichiers volumineux, une barre indique la progression.",
+   "Les MP3 et MP4 peuvent être importés jusqu’à 200 Mo. Pour les fichiers volumineux, une barre indique la progression.",
    "Enregistrez la page après avoir choisi le fichier."
   ],
   "note": "Un fichier conservé dans l’administration n’est pas automatiquement accessible au public : les accès privés sont respectés."
@@ -4990,7 +5003,7 @@ el('image-input').onchange=async function(){
  finally{URL.revokeObjectURL(source);target=null;imageCoverTarget=false}
 };
 
-const uploadPicker=n('input');uploadPicker.id='asset-file-picker';uploadPicker.type='file';uploadPicker.accept=IS_STAGE&&LIVE_MEDIA_UPLOAD_HOST?'.pdf,.txt,.docx,.jpg,.jpeg,.png,.webp,.mp3,.wav':'.pdf,.txt,.doc,.docx,.odt,.rtf,.csv,image/*,audio/*,video/*';uploadPicker.multiple=true;uploadPicker.hidden=true;document.body.append(uploadPicker);
+const uploadPicker=n('input');uploadPicker.id='asset-file-picker';uploadPicker.type='file';uploadPicker.accept=IS_STAGE&&LIVE_MEDIA_UPLOAD_HOST?'.pdf,.txt,.docx,.jpg,.jpeg,.png,.webp,.mp3,.wav,.mp4':'.pdf,.txt,.doc,.docx,.odt,.rtf,.csv,image/*,audio/*,video/*';uploadPicker.multiple=true;uploadPicker.hidden=true;document.body.append(uploadPicker);
 uploadPicker.onchange=async()=>{const files=[...uploadPicker.files];uploadPicker.value='';await importFiles(files)};
 if(IS_STAGE){await loadAdminMode();await serverLoad();}
 render();loadFiles();

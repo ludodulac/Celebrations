@@ -298,3 +298,29 @@ test('upload covers follow their owning video publication status too',async()=>{
   assert.equal(result.status,visibility==='published'?200:404,visibility);
  }
 });
+
+test('uploaded MP4 reads inline by byte range only after its video block is published',async()=>{
+ const filename=UUID+'.mp4',href='/media/new/'+filename;
+ const page={id:'neutral-public-video',visibility:'published',blocks:[{kind:'video',text:'Fictif',href}]};
+ const s=state({page:{...page,visibility:'draft'}});
+ let bytes=0;
+ const env={EDITOR_BUCKET:{
+  async get(key,options){
+   if(key===EDITOR_SNAPSHOT_KEY)return {text:async()=>JSON.stringify(s),etag:'snapshot-etag'};
+   assert.equal(key,'editor-trials/uploads/'+filename);
+   assert.deepEqual(options?.range,{offset:0,length:4});
+   bytes++;return {size:32,body:new Uint8Array([0,0,0,24]),httpMetadata:{contentType:'video/mp4'}};
+  },
+  async head(key){assert.equal(key,'editor-trials/uploads/'+filename);return {size:32}}
+ }};
+ const read=()=>handlePublicEditorUpload(new Request(SITE+href,{headers:{range:'bytes=0-3'}}),env);
+ assert.equal((await read()).status,404);assert.equal(bytes,0);
+ s.published.shared.pages=[page];
+ const published=await read();
+ assert.equal(published.status,206);
+ assert.equal(published.headers.get('content-disposition'),'inline');
+ assert.equal(published.headers.get('content-type'),'video/mp4');
+ assert.equal(published.headers.get('content-range'),'bytes 0-3/32');
+ assert.match(published.headers.get('cache-control'),/no-store/);
+ assert.equal(bytes,1);
+});

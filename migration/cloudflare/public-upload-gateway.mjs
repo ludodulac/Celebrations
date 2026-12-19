@@ -65,10 +65,10 @@ const secure=(response,publicFile,downloadRequested=false,fileName='')=>{
  headers.set('x-robots-tag','noindex, nofollow, noarchive');
  headers.delete('etag');headers.delete('last-modified');
  headers.delete('surrogate-control');headers.delete('expires');
- // Only browser-safe image/PDF types render inline. Other file formats
+ // Only browser-safe image, PDF and MP4 types render inline. Other file formats
  // remain attachments; the user's original same-origin URL is unchanged.
  const mime=(headers.get('content-type')||'').toLowerCase().split(';')[0].trim();
- const inline=['image/jpeg','image/png','image/webp','application/pdf'].includes(mime);
+ const inline=['image/jpeg','image/png','image/webp','application/pdf','video/mp4'].includes(mime);
  if(downloadRequested&&response.ok){
   // The same authorization gates still run before any byte reaches the caller.
   // "download=1" only changes content disposition, not access permissions.
