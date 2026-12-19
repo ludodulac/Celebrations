@@ -1236,6 +1236,8 @@ async function serverLoad(){
   serverBasePlans=clone(payload.plans||[]);
   serverBaseLocalization=clone(payload.localization??null);
   if(!remote){
+   const deleted=new Set(payload.deletedStageIds||[]);
+   db.pages=db.pages.filter(p=>!deleted.has(p.id));
    if(payload.localization){editorLocalization=normalizeLocalization(payload.localization);clearLocaleView();saveLocalizationLocal();}
    serverMessage('Aucune version commune enregistrée. Depuis l’appareil contenant les bonnes pages, cliquez sur Enregistrer.');
    return;
@@ -2878,9 +2880,11 @@ const wrap=n('div','content-section');wrap.dataset.sectionId=section.id;
  wrap.append(grid);return wrap;
 }
 function railPageCanBeDeleted(page,managed){
- if(managed)return /^page:[0-9a-f-]{36}$/.test(page.id)||editorPageModel.removablePage(page,SERVER_ID).allowed;
  const working=privateEdit?privateReturn.db:db;
- return working.siteHomeId!==page.id&&editorPageCommands.deletionPlan(working,page,SERVER_ID).allowed;
+ if(page.id==='neutral-accueil-general'||working.siteHomeId===page.id)return false;
+ if(managed)return /^page:[0-9a-f-]{36}$/.test(page.id)||
+  editorPageModel.removablePage(page,SERVER_ID,{includeStandard:true}).allowed;
+ return editorPageCommands.deletionPlan(working,page,SERVER_ID).allowed;
 }
 async function removeCustomPage(q,managed=false){
  if(sharedMovePending||privateBusy||!q)return;
@@ -2895,7 +2899,7 @@ async function removeCustomPage(q,managed=false){
   ' » et son contenu ? Elle sera aussi retirée du site si elle est publiée. Les fichiers de la médiathèque seront conservés.',
   confirm:'Supprimer',destructive:true}))return;
  if(pending()||sharedMovePending||privateBusy){siteNotice('La page n’a pas été supprimée. Enregistrez les modifications en cours.');return}
- privateBusy=true;w.inert=true;
+ privateBusy=true;w.inert=true;status.textContent='Suppression de la page…';
  let confirmed=false;
  try{
   if(managed){
@@ -3196,9 +3200,6 @@ function attachPagePublicationControls(list,group,navigation){
   if(railPageCanBeDeleted(p,managed)){
    const remove=b('Supprimer la page',()=>removeCustomPage(p,managed),'sm');
    remove.classList.add('danger');remove.disabled=privateBusy||sharedMovePending;actions.append(remove);
-  }else if(group==='celebration'){
-   actions.append(n('small','page-options-protected',
-    'Page historique protégée : utilisez « Masqué » pour la retirer du site.'));
   }
   menu.prepend(actions);
   const state=editorPageVisibility(p,managed);
@@ -4581,7 +4582,7 @@ async function completeStandardPages(){
   await serverLoad();await refreshPrivateCatalogue();render();
   const added=result.addedStandardPages?.length||0;
   status.textContent=added?added+' page(s) standard ajoutée(s) en brouillon. Aucune publication.':
-   'Les huit pages standard sont déjà présentes.';
+   'Aucune page standard à ajouter. Les pages supprimées ne sont pas recréées.';
  }catch(error){siteNotice('Pages standard : '+error.message);}
 }
 async function refreshPrivateCatalogue(){

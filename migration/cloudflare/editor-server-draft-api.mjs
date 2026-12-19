@@ -1,3 +1,5 @@
+import {CELEBRATION_ROUTABLE_STAGES,isDeletedCelebrationStage,recordCelebrationPageDeletion} from './app/domain/celebration-standard-pages.mjs';
+import {loadSevenStageContent} from './editor-demo-preparation-page.mjs';
 import {createPageModel} from './app/domain/editor-pages.mjs';
 import {createEditorPageCommands} from './app/application/editor-page-commands.mjs';
 import {adjacentSharedPageOrder} from './app/domain/shared-page-order.mjs';
@@ -149,7 +151,7 @@ export async function handleServerDraft(request,env){
     // Published R2 is authoritative. Draft shared/localStorage can be absent or stale.
     publishedCelebrationVisibility:state.published?.celebrationVisibility||state.shared?.celebrationVisibility||{},
     localization:view.localization||null,celebrationMetadata:state.celebrationMetadata??{},
-    mediaCatalogue:discoverMedia(view),updatedAt:state.updatedAt||null});
+    mediaCatalogue:discoverMedia(view),deletedStageIds:(state.deletedCelebrationStageIds??[]).filter(pageId=>pageId.endsWith('-'+id)),updatedAt:state.updatedAt||null});
   }
   if((request.headers.get('content-type')||'').split(';')[0]!=='application/json')return error('Format invalide',415);
   const raw=await request.text();
@@ -165,24 +167,32 @@ export async function handleServerDraft(request,env){
    const stale=()=>error('La liste a changé. Rechargez l’administration avant de réessayer.',409);
    if(!expectedRevisionMatches(expectedRevision,state.version))return stale();
    const record=state.drafts[celebration],shared=state.shared;
-   if(!record||!shared||managedPageId(state,celebration,pageId))return error('Page introuvable',404);
-   const pages=[...(shared.pages||[]),...(record.pages||[])].filter(p=>!managedPageId(state,celebration,p.id));
-   const page=pages.find(p=>p.id===pageId);
+   if(!shared||managedPageId(state,celebration,pageId)||isDeletedCelebrationStage(state,pageId))
+    return error('Page introuvable',404);
+   const pages=[...(shared.pages||[]),...(record?.pages||[])].filter(p=>!managedPageId(state,celebration,p.id));
+   let page=pages.find(p=>p.id===pageId);
+   if(!page&&!record&&/^[1-9][0-9]{0,7}$/.test(celebration)&&
+    CELEBRATION_ROUTABLE_STAGES.some(({slug})=>slug+'-'+celebration===pageId)){
+    const {seed}=await loadSevenStageContent(env,celebration,{publishedState:state});
+    page=seed.pages.find(p=>p.group==='celebration'&&p.id===pageId);
+    if(page)pages.push(page);
+   }
    if(!page)return error('Page introuvable',404);
    const pub=state.published??initialPublication(state);
    if(!pageCommands.deletionPlan({pages},page,celebration).allowed||
     shared.homeId===pageId||pub.shared?.homeId===pageId)return error('Cette page est protégée.',409);
    const source=page.group==='page'?shared:record;
    const release=page.group==='page'?pub.shared:pub.drafts?.[celebration];
-   source.pages=source.pages.filter(p=>p.id!==pageId);
+   if(source)source.pages=source.pages.filter(p=>p.id!==pageId);
+   state.published=pub;
+   const historical=page.group==='celebration'&&recordCelebrationPageDeletion(state,celebration,pageId);
    const previouslyReleased=release?.pages?.some(p=>p.id===pageId);
    if(previouslyReleased)release.pages=release.pages.filter(p=>p.id!==pageId);
    if(state.localization?.pages)delete state.localization.pages[pageId];
    if(pub.translationReleases)delete pub.translationReleases[pageId];
-   state.published=pub;
    state.version+=1;
    state.updatedAt=new Date().toISOString();
-   if(previouslyReleased){state.publishedRevision=(state.publishedRevision??0)+1;state.publishedAt=state.updatedAt}
+   if(previouslyReleased||historical){state.publishedRevision=(state.publishedRevision??0)+1;state.publishedAt=state.updatedAt}
    // Update references, not the media objects: other pages may use them.
    if(Array.isArray(state.mediaCatalogue))state.mediaCatalogue=state.mediaCatalogue.map(entry=>
     Array.isArray(entry?.uses)?{...entry,uses:entry.uses.filter(use=>use.pageId!==pageId)}:entry);
@@ -232,6 +242,8 @@ export async function handleServerDraft(request,env){
      !Object.hasOwn(current.state.drafts,body.celebration)||
      JSON.stringify(body.plans)!==JSON.stringify(current.state.plans))
    return error('La création libre de célébrations et les anciens plans sont désactivés.',409);
+  if(record.pages.some(p=>isDeletedCelebrationStage(current.state,p.id)))
+   return error('Une page a été supprimée. Rechargez la liste avant de réessayer.',409);
   if(body.localization!==undefined&&
      !goodLocalization(body.localization,body.shared,record,current.state,body.celebration))
    return error('Traductions ou registre multilingue invalides',400);

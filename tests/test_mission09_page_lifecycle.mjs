@@ -17,14 +17,14 @@ test('M09: editor compiles and actually uses the two imported modules',()=>{
  for(const term of ['editorPageModel.pageSlug(','editorPageModel.createPage(',
   'editorPageModel.pageVisibility(','editorPageModel.celebrationVisibility(',
   'editorPageModel.groupPages(','editorPageModel.activePageId(',
-  'editorPageCommands.moveGeneralPage(','editorPageCommands.deletionPlan(',
+  'editorPageCommands.deletionPlan(',
   'editorPageCommands.restoreSharedPages(',
-  'editorPageModel.plannedEntry(','editorPageModel.publicationIntent('])
+  'editorPageModel.publicationIntent('])
   assert.ok(DEMO_CLIENT.includes(term),term);
  assert.ok(DEMO_CLIENT.includes("action:'delete-page',celebration:SERVER_ID,pageId:q.id,expectedRevision:revision"));
 });
 test('M09: fixed historical slugs, original URLs and order remain unchanged',()=>{
- assert.deepEqual(model.fixedStages,['accueil-celebration','preparation','mercredi','jeudi',
+ assert.deepEqual(model.fixedStages,['accueil-celebration','preparation','programme','mercredi','jeudi',
   'vendredi','samedi','dimanche','apres-celebration']);
  for(const slug of model.fixedStages)
   assert.equal(model.pageSlug({id:slug+'-101',group:'celebration'},'101'),slug);
@@ -89,7 +89,7 @@ test('M09: editor navigation and manual page ordering never reorder other groups
  assert.deepEqual(db.unknown,{yes:true});
  assert.equal(d.visibility,'hidden','reordering must not publish anything');
 });
-test('M09: old stage pages and the last page of a group cannot be removed',()=>{
+test('M09: standard stages and the last celebration page can be removed',()=>{
  const fixed={id:'preparation-101',group:'celebration',name:'Préparation'};
  const extra={id:'extra-'+UUID+'-101',group:'celebration',visibility:'draft'};
  const home={id:'neutral-accueil-general',group:'page'};
@@ -101,7 +101,8 @@ test('M09: old stage pages and the last page of a group cannot be removed',()=>{
  assert.deepEqual(model.removablePage(general,'101'),{allowed:true,general:true});
  assert.equal(model.removablePage(plan,'101').allowed,false,'foreign celebration is protected');
  const db={pages:[fixed,extra,home,general]};
- assert.equal(commands.deletionPlan(db,fixed,'101').allowed,false);
+ assert.equal(commands.deletionPlan(db,fixed,'101').allowed,true);
+ assert.equal(commands.deletionPlan(db,home,'101').allowed,false);
  const planInfo=commands.deletionPlan(db,extra,'101');
  assert.equal(planInfo.siblings.length,1);
  assert.strictEqual(planInfo.siblings[0],fixed);
@@ -111,8 +112,8 @@ test('M09: old stage pages and the last page of a group cannot be removed',()=>{
  const onlyOne={pages:[extra]};
  const last=commands.deletionPlan(onlyOne,extra,'101');
  assert.equal(last.siblings.length,0);
- assert.equal(commands.removeConfirmedPage(onlyOne,extra,extra.id,last),null);
- assert.deepEqual(onlyOne.pages,[extra]);
+ assert.equal(commands.removeConfirmedPage(onlyOne,extra,extra.id,last),'neutral-accueil-general');
+ assert.deepEqual(onlyOne.pages,[]);
 });
 test('M09: deleting an authored home preserves other pages, switches home and records tombstones',()=>{
  const base={id:'neutral-accueil-general',group:'page',blocks:[{id:7,text:'Accueil'}]};

@@ -12,7 +12,8 @@ import {fiveColourways} from './editor-celebration-themes.mjs';
 import {publicCelebrationEntries} from './app/domain/celebration-cycle-registry.mjs';
 import {eligiblePublicPage,projectPublicPage,privatePublicationIds,allowedPublicLink}
  from './app/domain/editor-public-projection-security.mjs';
-import {CELEBRATION_ROUTABLE_STAGES,celebrationStageOf} from './app/domain/celebration-standard-pages.mjs';
+import {readEditorState} from './editor-publication-api.mjs';
+import {CELEBRATION_ROUTABLE_STAGES,celebrationStageOf,isDeletedCelebrationStage} from './app/domain/celebration-standard-pages.mjs';
 const HOST='celebrations-exit-staging.rondes.workers.dev';
 export const STAGES=CELEBRATION_ROUTABLE_STAGES;
 const clean=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -219,10 +220,12 @@ export async function loadSevenStageContent(env,selectedId,{publicOnly=false,pub
      ['hidden','draft','private'].includes(String(p.visibility||'').toLowerCase())&&
      !releasedIds.has(p.id))).map(p=>p.id):[]);
   const stageOf=record=>celebrationStageOf(record,String(celebration.id));
-  const visibleSteps=publicOnly?steps.filter(record=>{
+  const deleted=slug=>isDeletedCelebrationStage(publishedState,slug+'-'+celebration.id);
+  const visibleSteps=steps.filter(record=>{
    const stage=stageOf(record);
-   return !!stage&&!hiddenIds.has(stage.slug+'-'+celebration.id);
-  }):steps;
+   if(stage&&deleted(stage.slug))return false;
+   return !publicOnly||!!stage&&!hiddenIds.has(stage.slug+'-'+celebration.id);
+  });
   const visibleStepKeys=new Set(visibleSteps.map(record=>String(record.step_key)));
   // One bulk, read-only fetch per public content table, then exact step-key grouping.
   // No private audience, committee resources, D1 writes, publication or production calls.
@@ -234,16 +237,19 @@ export async function loadSevenStageContent(env,selectedId,{publicOnly=false,pub
    rows(env.DB,"SELECT * FROM celebrations_links WHERE celebration_id=? OR event_id IN (SELECT id FROM celebrations_events WHERE celebration_id=? AND audience='all') ORDER BY sort_order,id",celebration.id,celebration.id),
    hasMichaelHome?rows(env.DB,"SELECT * FROM celebrations_contents WHERE audience='all' AND LOWER(category)='accueil' ORDER BY id") : Promise.resolve([])
   ]);
-  const events=publicOnly?allEvents.filter(e=>visibleStepKeys.has(String(e.step_key))):allEvents;
+  const removedStepKeys=new Set(steps.filter(entry=>deleted(stageOf(entry)?.slug)).map(entry=>String(entry.step_key)));
+  const events=allEvents.filter(e=>publicOnly?visibleStepKeys.has(String(e.step_key)):!removedStepKeys.has(String(e.step_key)));
   const eventIds=new Set(events.map(e=>String(e.id)));
-  const evc=publicOnly?allEvc.filter(c=>eventIds.has(String(c.event_id))):allEvc;
-  const stc=publicOnly?allStc.filter(c=>visibleStepKeys.has(String(c.step_key))):allStc;
-  const links=publicOnly?allLinks.filter(l=>l.event_id?
-   eventIds.has(String(l.event_id)):visibleStepKeys.has(String(l.step_key))):allLinks;
+  const removedEventIds=new Set(allEvents.filter(e=>removedStepKeys.has(String(e.step_key))).map(e=>String(e.id)));
+  const evc=allEvc.filter(c=>publicOnly?eventIds.has(String(c.event_id)):!removedEventIds.has(String(c.event_id)));
+  const stc=allStc.filter(c=>publicOnly?visibleStepKeys.has(String(c.step_key)):!removedStepKeys.has(String(c.step_key)));
+  const links=allLinks.filter(l=>l.event_id?
+   (publicOnly?eventIds.has(String(l.event_id)):!removedEventIds.has(String(l.event_id))):
+   (publicOnly?visibleStepKeys.has(String(l.step_key)):!removedStepKeys.has(String(l.step_key))));
   const stageRecords=new Map();
   for(const entry of visibleSteps){const stage=stageOf(entry);if(stage&&!stageRecords.has(stage))stageRecords.set(stage,entry);}
   const pages=STAGES.filter(stage=>(!stage.optional||stageRecords.has(stage))&&
-   (!publicOnly||!hiddenIds.has(stage.slug+'-'+celebration.id))).map(stage=>{
+   !deleted(stage.slug)&&(!publicOnly||!hiddenIds.has(stage.slug+'-'+celebration.id))).map(stage=>{
    const record=stageRecords.get(stage);
    const id=stage.slug+'-'+celebration.id;
    if(!record)return {id,name:stage.label,group:'celebration',blocks:[{id:1,kind:'heading',text:stage.label,align:'center'}]};
@@ -284,7 +290,9 @@ export async function handlePreparationDemo(request,env){
  if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405});
  if(!env.DB)return new Response('Démonstration momentanément indisponible',{status:503});
  try{
-  const {celebrations,celebration,seed}=await loadSevenStageContent(env,url.searchParams.get('celebration'));
+  const editorState=env.EDITOR_BUCKET?(await readEditorState(env.EDITOR_BUCKET)).state:null;
+  const {celebrations,celebration,seed}=await loadSevenStageContent(env,url.searchParams.get('celebration'),
+   {publishedState:editorState});
   // A staging-only public-data manifest allows assigning a library file to the
   // correct local draft without navigating away from the global Files tab.
   if(url.searchParams.get('format')==='json'){

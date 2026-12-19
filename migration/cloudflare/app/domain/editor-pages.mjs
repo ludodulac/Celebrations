@@ -52,12 +52,13 @@ export function createPageModel(){
    blocks:[{id:1,kind:'heading',text:name,align:'center'}]
   };
  }
- function removablePage(page,celebrationId){
+ function removablePage(page,celebrationId,{includeStandard=false}={}){
   const suffix='-'+String(celebrationId||'');
   const general=page?.group==='page'&&/^neutral-[0-9a-f-]{30,45}$/.test(page.id);
   const extra=page?.group==='celebration'&&
    /^extra-[0-9a-f-]{30,45}-/.test(page.id)&&page.id.endsWith(suffix);
-  return {allowed:!!(general||extra),general:!!general};
+  const standard=includeStandard&&page?.group==='celebration'&&fixedStages.some(slug=>slug+suffix===page.id);
+  return {allowed:!!(general||extra||standard),general:!!general};
  }
  function pageVisibility(page){
   // Legacy pages without 'visibility' were public. Never expose actual

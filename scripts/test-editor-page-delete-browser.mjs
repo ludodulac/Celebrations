@@ -6,13 +6,13 @@ import {handleEditorPublication} from '../migration/cloudflare/editor-publicatio
 import {insertCelebrationPage,orderCelebrationPages} from '../migration/cloudflare/app/domain/celebration-page-order.mjs';
 import {fixture,testCookie,host,ids} from '../tests/fixtures/shared-page-order.mjs';
 
-const days=['acces-libre','mercredi','jeudi','programme'].map((slug,i)=>({
- id:(slug==='acces-libre'?'extra-'+('c'.repeat(36)):slug)+'-102',name:['Accès libre','Mercredi','Jeudi','Programme'][i],
+const days=['acces-libre','preparation','programme','mercredi','vendredi','samedi','dimanche','apres-celebration'].map((slug,i)=>({
+ id:(slug==='acces-libre'?'extra-'+('c'.repeat(36)):slug)+'-102',name:slug,
  group:'celebration',visibility:i===2?'hidden':'draft',
  blocks:[{id:1,kind:'heading',text:'CONTENU '+slug},{id:2,kind:'section',layout:'columns',
   columns:[[{id:3,kind:'text',text:'Colonne gauche'}],[{id:4,kind:'text',text:'Colonne droite'}]]}]
 }));
-const privateDay={...days[1],id:'page:550e8400-e29b-41d4-a716-446655440000',name:'Vendredi',celebrationId:'102',
+const privateDay={...days[1],id:'jeudi-102',name:'Jeudi',celebrationId:'102',
  privateManaged:true,accessPolicy:{mode:'ALL_PRIVATE_TYPES'},publicationStatus:'draft'};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});
 try {
@@ -26,7 +26,7 @@ try {
    }};
   }};
   const desktop=width>500;
-  const url=host+'/__editor/demo-preparation?celebration=102&tab='+(desktop?'celebrations':'pages');
+  const url=host+'/__editor/demo-preparation?celebration=102&tab='+'celebrations';
   const markup=await (await handlePreparationDemo(new Request(url),e.env)).text();
   const cookie=await testCookie(e.env);
   const tab=await browser.newPage({viewport:{width,height:840},isMobile:!desktop,hasTouch:!desktop});
@@ -83,25 +83,34 @@ try {
    return row(pageId);
   }
 
-  const id=desktop?privateDay.id:ids.a;
-  const protectedId=desktop?'mercredi-102':ids.home;
-  await row(id).waitFor();
-  assert.equal(await (await options(protectedId)).getByText('Supprimer la page',{exact:true}).count(),0);
-  if(!desktop)await row(protectedId).locator('summary').tap();
-  async function dialog(){
+  const deletion=pageId=>row(pageId).locator('.page-options-menu').getByText('Supprimer la page',{exact:true});
+  await row(privateDay.id).waitFor();
+  for(const id of ['accueil-celebration-102',...days.map(p=>p.id),privateDay.id])
+   assert.equal(await deletion(id).count(),1,id);
+  async function dialog(id){
    await (await options(id)).getByRole('button',{name:'Supprimer la page',exact:true}).click();
    const d=tab.getByRole('dialog',{name:'Supprimer la page'});
    await d.waitFor();assert.match(await d.innerText(),/médiathèque/);return d;
   }
-  await (await dialog()).getByRole('button',{name:'Annuler',exact:true}).click();
-  assert.equal(commands.length,0);assert.equal(legacyDeletes,0);assert.equal(await row(id).count(),1);
-  await (await dialog()).getByRole('button',{name:'Supprimer',exact:true}).click();
-  await tab.getByText('✓ Page supprimée.',{exact:true}).first().waitFor();
-  assert.equal(await row(id).count(),0);
-  assert.equal(desktop?deletedPrivate:legacyDeletes===1,true);
+  await (await dialog(privateDay.id)).getByRole('button',{name:'Annuler',exact:true}).click();
+  assert.equal(commands.length,0);assert.equal(legacyDeletes,0);assert.equal(await row(privateDay.id).count(),1);
+  for(const id of [privateDay.id,'mercredi-102']){
+   await (await dialog(id)).getByRole('button',{name:'Supprimer',exact:true}).click();
+   await tab.getByText('✓ Page supprimée.',{exact:true}).first().waitFor();
+   await row(id).waitFor({state:'detached'});
+  }
+  assert.equal(deletedPrivate,true);assert.equal(legacyDeletes,1);
   await tab.reload({waitUntil:'domcontentloaded'});
-  await row(protectedId).waitFor();
-  assert.equal(await row(id).count(),0);
+  await row('vendredi-102').waitFor();
+  assert.equal(await row('mercredi-102').count(),0);
+  assert.equal(await row(privateDay.id).count(),0);
+  await tab.locator('button[data-tab="pages"]').click();
+  await row(ids.a).waitFor();
+  assert.equal(await deletion(ids.home).count(),0);
+  await (await dialog(ids.a)).getByRole('button',{name:'Supprimer',exact:true}).click();
+  await tab.getByText('✓ Page supprimée.',{exact:true}).first().waitFor();
+  assert.equal(await row(ids.a).count(),0);
+  assert.equal(legacyDeletes,2);
   assert.deepEqual(errors,[]);
   console.log('EDITOR_PAGE_DELETE_BROWSER_PASS '+width);
   await tab.close();

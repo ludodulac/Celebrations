@@ -1,6 +1,7 @@
 import {visitorText} from './app/domain/visitor-ui-translations.mjs';
 // Read-only visitor renderer. Only the filtered published projection is displayed.
 // Browsing the site never modifies an administrator's locally saved drafts.
+import {isDeletedCelebrationStage} from './app/domain/celebration-standard-pages.mjs';
 import {loadSevenStageContent,STAGES} from './editor-demo-preparation-page.mjs';
 import {readEditorState} from './editor-publication-api.mjs';
 import {normalizedSiteIdentity} from './site-identity-api.mjs';
@@ -356,6 +357,8 @@ export async function handleTrialSite(request,env){
  try{result=await loadSevenStageContent(env,url.searchParams.get('celebration'),
   {publicOnly:true,publishedState})}
  catch{return new Response(visitorText(url.searchParams.get('lang'),'Célébration introuvable'),{status:404,headers:{'cache-control':'no-store'}})}
+ if(slug&&isDeletedCelebrationStage(publishedState,slug+'-'+result.celebration.id))
+  return new Response('Page introuvable',{status:404,headers:{'cache-control':'no-store'}});
  const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
  const identity=normalizedSiteIdentity(publishedState?.siteIdentity);
  const navigation=navigationPreference(publishedState?.navigation);

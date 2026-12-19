@@ -45,7 +45,7 @@ test('every historical stage keeps a meaningful clickable menu, never a dead ell
  assert.match(chunk,/actions\.append\(b\('Modifier le nom'/);
  assert.match(chunk,/actions\.append\(publicationActions\('page',p,\{selectPage\}\)\)/);
  assert.match(chunk,/if\(railPageCanBeDeleted\(p,managed\)\)/);
- assert.match(chunk,/Page historique protégée/);
+ assert.match(chunk,/b\('Supprimer la page'/);
  assert.doesNotMatch(chunk,/opts=null|if\(removable\)/);
  assert.match(chunk,/const choose=\[\.\.\.list\.querySelectorAll\('button\.item'\)\]/);
  const model=createPageModel(),cmd=createEditorPageCommands({model});
@@ -54,8 +54,8 @@ test('every historical stage keeps a meaningful clickable menu, never a dead ell
   {id:'mercredi-101',group:'celebration',name:'Mercredi'},
   {id:'extra-550e8400-e29b-41d4-a716-446655440000-101',group:'celebration',name:'Ajoutée'}
  ]};
- assert.equal(cmd.deletionPlan(db,db.pages[0],'101').allowed,false,'historical preparation is protected');
- assert.equal(cmd.deletionPlan(db,db.pages[1],'101').allowed,false,'historical weekday is protected');
+ assert.equal(cmd.deletionPlan(db,db.pages[0],'101').allowed,true,'historical preparation can be deleted with confirmation');
+ assert.equal(cmd.deletionPlan(db,db.pages[1],'101').allowed,true,'historical weekday can be deleted with confirmation');
  assert.equal(cmd.deletionPlan(db,db.pages[2],'101').allowed,true,'explicitly added page can be deleted with confirmation');
 });
 test('member access auto-saves securely with explicit broadening consent',()=>{

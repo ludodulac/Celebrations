@@ -57,11 +57,11 @@ export function createEditorPageCommands({model}){
  }
  function deletionPlan(db,page,celebrationId){
   if(!page||!db.pages.includes(page))return {allowed:false,general:false,siblings:[]};
-  const {allowed,general}=model.removablePage(page,celebrationId);
+  const {allowed,general}=model.removablePage(page,celebrationId,{includeStandard:true});
   const siblings=model.groupPages(db.pages,page.placement==='footer'?'footer':page.group)
    .filter(p=>p!==page);
-  // A footer can be empty. Other sections retain their existing last-page guard.
-  return {allowed:allowed&&(page.placement==='footer'||siblings.length>0),general,siblings};
+  // Only the general site's main-page list must retain its entry point.
+  return {allowed:allowed&&(!general||page.placement==='footer'||siblings.length>0),general,siblings};
  }
  function removeConfirmedPage(db,page,currentId,plan){
   // Never call this before the caller has hidden a published page on the server.

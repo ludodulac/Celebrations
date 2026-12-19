@@ -109,7 +109,7 @@ test('M11: blue, green and single-block menus all invoke the same helper',()=>{
   assert.ok(DEMO_CLIENT.includes(title));
 });
 
-test('M11: last footer page can be deleted, while the home and last celebration stage stay protected',()=>{
+test('M11: last footer and celebration pages can be deleted, while the general home stays protected',()=>{
  const model=createPageModel();
  const commands=createEditorPageCommands({model});
  const home={id:'neutral-accueil-general',group:'page',blocks:[],name:'Accueil'};
@@ -127,9 +127,9 @@ test('M11: last footer page can be deleted, while the home and last celebration 
  assert.equal(commands.deletionPlan(db,home,'101').allowed,false);
  const singleExtra=model.createPage('celebration','Unique','c'.repeat(36),'101');
  db.pages=[home,singleExtra];
- assert.equal(commands.deletionPlan(db,singleExtra,'101').allowed,false);
+ assert.equal(commands.deletionPlan(db,singleExtra,'101').allowed,true);
  assert.equal(commands.removeConfirmedPage(db,singleExtra,singleExtra.id,
-  commands.deletionPlan(db,singleExtra,'101')),null);
+  commands.deletionPlan(db,singleExtra,'101')),home.id);
 });
 
 test('M11: UI deletion checks the shared plan, not a second obsolete siblings guard',()=>{

@@ -7,7 +7,7 @@ import {createCelebrationSpace,getCelebrationSpaces} from '../domain/celebration
 import {celebrationCycle,validateNewCelebrationVersion,celebrationVersionKey} from '../domain/celebration-cycle-registry.mjs';
 import {createPreparedLanguageRegistry as createLanguageRegistry,setPageTranslation,setCelebrationSpaceTranslation} from '../domain/editor-localization.mjs';
 import {loadSevenStageContent} from '../../editor-demo-preparation-page.mjs';
-import {missingCelebrationPages,celebrationStageOf} from '../domain/celebration-standard-pages.mjs';
+import {missingCelebrationPages,celebrationStageOf,recordCelebrationPageDeletion,isDeletedCelebrationStage} from '../domain/celebration-standard-pages.mjs';
 import {orderCelebrationPages,adjacentCelebrationOrder,insertCelebrationPage} from '../domain/celebration-page-order.mjs';
 import {createBlockModel} from '../domain/editor-block-model.mjs';
 import {managedPage} from '../security/private-editor-boundary.mjs';
@@ -273,6 +273,7 @@ function saveDraft(state,cid,b,known,registry,idMap){
   for(const input of b.pages){
    if(!obj(input)||!stable(input.id)||seen.has(input.id))invalid();
    seen.add(input.id);
+   if(isDeletedCelebrationStage(state,input.id))conflict();
    const old=r.pages.find(p=>p.id===input.id);
    const id=allocate(input.id,'page',old,used.pages,idMap);
    const p=pageDraft(input,old,id,cid,null,known,registry);
@@ -304,6 +305,9 @@ function publishOrRevoke(state,cid,b,known,registry){
  if(!isSpace&&b.kind!=='page'||!stable(b.id)||own(b,'spaceId')&&(!stable(b.spaceId)||isSpace))invalid();
  const item=isSpace?r.spaces?.find(s=>s.id===b.id):getPage(r,b.id,b.spaceId);
  if(!item||!isSpace&&!managedPage(item))missing();
+ if(b.action==='delete'&&!isSpace&&
+  (item.id==='neutral-accueil-general'||[state.shared?.homeId,pub.shared?.homeId].includes(item.id)))
+  fail(409,'Cette page est protégée.');
  if(b.action==='publish'){
   if(pub.celebrationVisibility?.[cid]!=='published')conflict();
   if(isSpace){
@@ -340,7 +344,11 @@ function publishOrRevoke(state,cid,b,known,registry){
   if(b.action==='delete'){
    if(isSpace)r.spaces=r.spaces.filter(s=>s.id!==item.id);
    else if(b.spaceId){const s=r.spaces.find(s=>s.id===b.spaceId);s.pages=s.pages.filter(p=>p.id!==item.id)}
-   else r.pages=r.pages.filter(p=>p.id!==item.id);
+   else {
+    r.pages=r.pages.filter(p=>p.id!==item.id);
+    if(item.group==='celebration')recordCelebrationPageDeletion(state,cid,item.id);
+    if(state.localization?.pages)delete state.localization.pages[item.id];
+   }
   }
  }
 }
@@ -363,7 +371,8 @@ async function missingCanonicalPages(env,state,cid){
  const legacy=await q(env.DB,'SELECT step_key,label FROM celebrations_steps WHERE celebration_id=?',Number(cid)).all();
  if(!Array.isArray(legacy?.results))fail(503,'Pages historiques indisponibles');
  const draftPages=state.drafts?.[cid]?.pages??[],publishedPages=state.published?.drafts?.[cid]?.pages??[];
- const saved=new Set([...draftPages,...publishedPages].map(p=>p.id));
+ const deletedStageIds=state.deletedCelebrationStageIds??[];
+ const saved=new Set([...draftPages,...publishedPages].map(p=>p.id).concat(deletedStageIds));
  const historic=new Set(legacy.results.map(step=>celebrationStageOf(step,cid)?.slug).filter(Boolean));
  // Migrate only the missing legacy entries into the draft. A page that had
  // real legacy content must not vanish when the shared draft is first created.
@@ -374,13 +383,13 @@ async function missingCanonicalPages(env,state,cid){
   .replace(/[\u0300-\u036f]/g,'').toLowerCase()==='michael'&&String(base?.year??'').includes('2026');
  let carried=[];
  if([...historic].some(slug=>!saved.has(idFor(slug)))||historicHome){
-  const {seed:imported}=await loadSevenStageContent(env,cid);
+  const {seed:imported}=await loadSevenStageContent(env,cid,{publishedState:state});
   if(!Array.isArray(imported?.pages))fail(503,'Contenus historiques indisponibles');
   if(historicHome&&imported.pages.find(p=>p.id===idFor(home))?.blocks?.length>1)historic.add(home);
   const oldIds=new Set([...historic].map(idFor));
   carried=imported.pages.filter(p=>oldIds.has(p.id)&&!saved.has(p.id));
  }
- return [...carried,...missingCelebrationPages(cid,{legacySteps:legacy.results,draftPages:[...draftPages,...carried],publishedPages})];
+ return [...carried,...missingCelebrationPages(cid,{legacySteps:legacy.results,draftPages:[...draftPages,...carried],publishedPages,deletedStageIds})];
 }
 // Drafts only: never replace an existing page, change an old audience, or publish a missing page.
 async function ensureCanonicalPages(env,current,cid){

@@ -97,7 +97,7 @@ export function planEnrollmentMigration(snapshot,{celebrations=[],completeMember
   // shadowing an existing page still rendered from D1.
   if(!Array.isArray(entry.legacySteps))continue;
   const r=candidate.drafts?.[cid],p=candidate.published?.drafts?.[cid];
-  const pages=missingCelebrationPages(cid,{draftPages:r?.pages,publishedPages:p?.pages,legacySteps:entry.legacySteps});
+  const pages=missingCelebrationPages(cid,{draftPages:r?.pages,publishedPages:p?.pages,legacySteps:entry.legacySteps,deletedStageIds:candidate.deletedCelebrationStageIds});
   if(pages.length){
    candidate.drafts??={};const draft=candidate.drafts[cid]??={pages:[],spaces:[]};
    draft.pages??=[];draft.pages.push(...pages);
