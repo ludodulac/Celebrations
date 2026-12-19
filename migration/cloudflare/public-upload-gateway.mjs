@@ -1,7 +1,7 @@
 // M009-C: gate OLD /media/new/<uuid> uploads before touching the editor bucket.
 // Those URLs previously served any guessed/obtained draft UUID without checking
 // whether the upload had ever been published. NOT a private member endpoint.
-import {readEditorState,handleEditorMediaFile,publishedMedia,publicCelebrationPages} from './editor-publication-api.mjs';
+import {readEditorState,handleEditorMediaFile,publishedMedia,publicCelebrationPages,releasedPublicSpaces} from './editor-publication-api.mjs';
 import {editorUploadPath} from './app/domain/editor-upload-formats.mjs';
 import {hasEditorAccess} from './editor-site-access.mjs';
 import {privatePublicationIds,projectPublicPages} from './app/domain/editor-public-projection-security.mjs';
@@ -33,7 +33,7 @@ function publishedPageReferences(state,src,blocked){
  }
  return pages.some(page=>hasReference(page.blocks,src));
 }
-function publicRelease(state,src){
+async function publicRelease(state,src,db){
  if(!state.published)return false; // drafts NEVER imply publication
  const entry=(state.mediaCatalogue||[]).find(row=>row?.src===src);
  if(entry&&isPrivateMediaRecord(entry))return false;
@@ -47,6 +47,11 @@ function publicRelease(state,src){
   home.homeEntryButton?.[key]===src))return true;
  if(state.siteIdentity?.imageSrc===src&&entry?.type==='image')return true;
  if(publishedPageReferences(state,src,blocked))return true;
+ for(const cid of Object.keys(state.published.drafts||{})){
+  if(!state.celebrationMetadata?.[cid]?.places?.some(p=>p.spaceId))continue;
+  const spaces=await releasedPublicSpaces(state,cid,db);
+  if(spaces.some(s=>s.place&&s.pages.some(page=>hasReference(page.blocks,src))))return true;
+ }
  // An explicit standalone public URL survives a hidden celebration and does
  // NOT publish the file in the celebration's public media catalogue.
  if(entry?.publicLink===true&&standalonePublicLinkAllowed(state,entry))return true;
@@ -91,7 +96,7 @@ export async function handlePublicEditorUpload(request,env){
   const {state}=await readEditorState(env.EDITOR_BUCKET);
   const entry=(state.mediaCatalogue||[]).find(row=>row?.src===path);
   if(entry&&isPrivateMediaRecord(entry))return privateNotFound();
-  const visible=publicRelease(state,path);
+  const visible=await publicRelease(state,path,env.DB);
   const editor=visible?false:await hasEditorAccess(request,env);
   if(!visible&&!editor)return privateNotFound();
   const response=await handleEditorMediaFile(request,env);

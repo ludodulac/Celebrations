@@ -203,7 +203,7 @@ function publicCelebrationVisibility(published,celebration){
   (!plan||!!projectPublicPlan(plan));
 }
 export function publicCelebrationPages(published,celebration,blockedIds){
- if(!publicCelebrationVisibility(published,celebration))return [];
+ if(!publicCelebrationVisibility(published,celebration)||published.hiddenCelebrationPlaces?.[celebration]?.original===true)return [];
  return projectPublicPages(published.drafts?.[celebration]?.pages,blockedIds);
 }
 export function publicSnapshot(state,celebration){
@@ -263,7 +263,9 @@ export async function releasedPublicSpaces(state,cid,db){
   const spaces=[...data.spaces.values()].filter(s=>s.celebrationId===cid);
   if(!spaces.length||!await privateReleaseReady(db,data.published,cid,state.publishedRevision,spaces))return [];
   const blocked=privatePublicationIds(state,data.published);
+  const placeIds=new Set((state.celebrationMetadata?.[cid]?.places||[]).map(p=>p.spaceId).filter(Boolean));
   return spaces.flatMap(space=>{
+   const isPlace=placeIds.has(space.id);
    if(space.visibility!==SPACE_VISIBILITIES.PUBLIC||space.accessPolicy.mode!==ACCESS_MODES.PUBLIC||
       !publicManagedId(space.id,'space')||typeof space.name!=='string'||!space.name.trim())return [];
    const pages=[...data.pages.values()].filter(page=>page.spaceId===space.id&&
@@ -271,10 +273,10 @@ export async function releasedPublicSpaces(state,cid,db){
     .map(page=>{
      const {spaceId,...canonical}=page;
      const clean=projectPublicPage(canonical,blocked);
-     return clean?{...clean,blocks:textOnlySpaceBlocks(clean.blocks)}:null;
+     return clean?(isPlace?clean:{...clean,blocks:textOnlySpaceBlocks(clean.blocks)}):null;
     }).filter(Boolean);
    return pages.length?[{id:space.id,name:space.name.slice(0,120),visibility:'PUBLIC',
-     publicationStatus:'published',pages}]:[];
+     publicationStatus:'published',...(isPlace?{place:true}:{}),pages}]:[];
   });
  }catch{return [];} // missing migration/invalid release cannot break legacy visitors
 }
@@ -460,13 +462,20 @@ export async function handleEditorPublication(request,env){
   // Discover languages across the site through the SAME anonymous projection.
   // Hidden/private celebrations and their releases cannot advertise a language.
   const availablePages=[...(snapshot.shared?.pages||[])];
+  const celebrationPlaces={};
   for(const cid of Object.keys(state.published?.drafts||{})){
    const visible=publicSnapshot(state,cid);
    if(!visible.celebrationVisible)continue;
    availablePages.push(...(visible.record?.pages||[]));
    const spaces=cid===id?snapshot.record?.spaces||[]:await releasedPublicSpaces(state,cid,env.DB);
    availablePages.push(...spaces.flatMap(s=>s.pages||[]));
+   const label=state.celebrationMetadata?.[cid]?.places?.find(p=>p.spaceId===null)?.name;
+   const places=spaces.filter(s=>s.place===true).map(s=>({id:s.id,name:s.name,pageId:s.pages[0].id}));
+   const mainHidden=state.published?.hiddenCelebrationPlaces?.[cid]?.original===true;
+   if(typeof label==='string'||places.length||mainHidden)
+    celebrationPlaces[cid]={main:typeof label==='string'?label:'',mainHidden,places};
   }
+  if(Object.keys(celebrationPlaces).length)snapshot.celebrationPlaces=celebrationPlaces;
   const availability={shared:{pages:availablePages}};
   return json(projectPublishedLanguage(snapshot,state.published,url.href,availability));
  }

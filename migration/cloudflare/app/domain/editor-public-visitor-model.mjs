@@ -30,13 +30,13 @@ export function createPublicVisitorModel(){
    if(!s||!managedId(s.id,'space')||s.visibility!=='PUBLIC'||s.publicationStatus!=='published'||typeof s.name!=='string')return [];
    const pages=(Array.isArray(s.pages)?s.pages:[]).filter(p=>visible(p)&&p.visibility==='published'&&
     managedId(p.id,'page')&&p.group==='celebration'&&Array.isArray(p.blocks)&&!Object.hasOwn(p,'accessPolicy')&&!Object.hasOwn(p,'spaceId'));
-   return pages.length?[{id:s.id,name:s.name,pages}]:[];
+   return pages.length?[{id:s.id,name:s.name,place:s.place===true,pages}]:[];
   });
   const {spaces:ignoredSpaces,...recordFields}=result.record||{};
   const record=result.record?{...recordFields,
    pages:(Array.isArray(result.record.pages)?result.record.pages:[]).filter(visible),...(spaces.length?{spaces}:{})}:null;
   return {
-   record,shared,
+   record,shared,celebrationPlaces:result.celebrationPlaces||{},
    plans:Array.isArray(result.plans)?result.plans:[],
    // Title-only entries are already sanitized by the server. Never hydrate
    // private pages through the anonymous public snapshot.

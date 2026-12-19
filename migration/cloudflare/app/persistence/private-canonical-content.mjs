@@ -81,13 +81,13 @@ export function indexCanonicalPublishedContent(state) {
     for(const page of Array.isArray(record.pages)?record.pages:[]){
       if(++examined>10000)throw Error('Canonical snapshot too large');
       observe(seenPages,duplicatePages,page?.id);
-      if(visible&&releasedPage(page,celebrationId,null)&&pageIsReleased(page,celebrationId,null))
+      if(visible&&published.hiddenCelebrationPlaces?.[celebrationId]?.original!==true&&releasedPage(page,celebrationId,null)&&pageIsReleased(page,celebrationId,null))
         put(pages,duplicatePages,page.id,page);
     }
     for(const space of Array.isArray(record.spaces)?record.spaces:[]){
       if(++examined>10000)throw Error('Canonical snapshot too large');
       observe(seenSpaces,duplicateSpaces,space?.id);
-      const spaceOK=visible&&releasedSpace(space,celebrationId)&&spaceIsReleased(space,celebrationId);
+      const spaceOK=visible&&published.hiddenCelebrationPlaces?.[celebrationId]?.[space?.id]!==true&&releasedSpace(space,celebrationId)&&spaceIsReleased(space,celebrationId);
       if(spaceOK)put(spaces,duplicateSpaces,space.id,space);
       for(const page of Array.isArray(space?.pages)?space.pages:[]){
         if(++examined>10000)throw Error('Canonical snapshot too large');

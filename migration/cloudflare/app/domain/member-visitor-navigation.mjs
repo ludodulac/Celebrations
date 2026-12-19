@@ -16,7 +16,7 @@ export function projectAuthorizedMemberPages(response,languageId){
   // draft translations, media paths or credentials.
   const item={id:page.id,name:page.name,celebrationId:page.celebrationId,
    languageId:page.languageId,requestedLanguageId:page.requestedLanguageId,usedFallback:page.usedFallback===true};
-  for(const field of ['celebrationLabel','spaceName'])
+  for(const field of ['celebrationLabel','spaceName','spaceId'])
    if(typeof page[field]==='string')item[field]=page[field];
   menu.push(item);
  }

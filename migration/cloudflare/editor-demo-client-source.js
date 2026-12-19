@@ -3691,7 +3691,8 @@ if(adminMembersEnabled){
   publication.append(b('Versions privées',async()=>{if(!privateEdit||await closePrivatePage())await showContentVersions()},'sm'));
   publication.append(b('Compléter les pages standard',async()=>{if(!privateEdit||await closePrivatePage())await completeStandardPages()},'sm'));
  }
-   publication.append(b('Dupliquer',async()=>{if(!privateEdit||await closePrivatePage())await duplicateChoice(selectedEntry)},'sm'));
+   publication.append(b('Dupliquer un lieu',async()=>{if(!privateEdit||await closePrivatePage())await showContentVersions()},'sm'));
+   publication.append(b('Créer une version de langue ou de public',async()=>{if(!privateEdit||await closePrivatePage())await duplicateChoice(selectedEntry)},'sm'));
    const versions=celebrationMetadata[String(STAGE_SEED.celebrationId)]?.versions||[];
    const versionList=n('details','m030-version-list');
    versionList.append(n('summary','','Versions de cette célébration (1'+(versions.length?' + '+versions.length:'')+')'));

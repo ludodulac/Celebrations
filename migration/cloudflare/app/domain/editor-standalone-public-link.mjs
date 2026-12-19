@@ -68,8 +68,17 @@ export function referencedByRestrictedOwner(state,src){
    for(const page of draft?.pages||[])
     if((privateCelebration||restrictedPage(page))&&references(page,src)||restrictedBlockReferences(page?.blocks,src))return true;
    // Space membership and grants never imply permission to publish editor URLs.
-   for(const space of draft?.spaces||[])
-    if(references(space,src))return true;
+   for(const space of draft?.spaces||[]){
+    const editorialPlace=space.visibility==='PUBLIC'&&space.accessPolicy?.mode==='PUBLIC'&&
+     state.celebrationMetadata?.[cid]?.places?.some(p=>p.spaceId===space.id);
+    if(!editorialPlace){if(references(space,src))return true;continue}
+    // An editorial copy does not revoke a file already released on the source
+    // public page. Its own drafts grant nothing; private pages still deny it.
+    for(const page of space.pages||[]){
+     if((privateCelebration||!publicPolicy(page.accessPolicy))&&references(page,src)||
+       restrictedBlockReferences(page.blocks,src))return true;
+    }
+   }
   }
  }
  // Language variants have independent audiences. Do not let a French public

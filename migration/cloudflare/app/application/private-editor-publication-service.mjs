@@ -360,7 +360,8 @@ function readResult(state,cid){
  const record=copy(state.drafts[cid]??emptyRecord());
  record.pages=orderCelebrationPages(record.pages,pub.celebrationPageOrder?.[cid]);
  return {ok:true,revision:state.version,publishedRevision:state.publishedRevision??0,
-  record,
+  record,places:(state.celebrationMetadata?.[cid]?.places||[]).map(p=>({...p,
+   hidden:pub.hiddenCelebrationPlaces?.[cid]?.[p.spaceId??'original']===true})),
   pageReleases:Object.values(pub.privatePageReleases??{}).filter(e=>e.celebrationId===cid),
   spaceReleases:Object.values(pub.privateSpaceReleases??{}).filter(e=>e.celebrationId===cid),
   celebrationVisibility:pub.celebrationVisibility?.[cid]??'draft',
@@ -449,6 +450,86 @@ async function createCanonicalCelebration(env,current,source,b,actor){
 }
 // The canonical celebration ID never changes on duplication. Only a draft
 // (audience, language) version is added, atomically in the existing R2 snapshot.
+// A place is a draft space in the SAME celebration, not a second enrolment.
+async function duplicateCelebrationPlace(env,current,cid,b,known,registry){
+ const state=copy(current.state),record=state.drafts?.[cid];
+ if(!record)missing();
+ const label=privateMenuLabel(b.name);
+ const places=(state.celebrationMetadata?.[cid]?.places||[]);
+ const existingMain=places.find(p=>p.spaceId===null);
+ const mainLabel=existingMain?.name??privateMenuLabel(b.originalName);
+ if([mainLabel,...(record.spaces||[]).map(s=>s.name)].some(x=>
+    x.localeCompare(label,'fr',{sensitivity:'base'})===0))
+  fail(409,'Ce sous-titre existe déjà dans cette célébration.');
+ if((record.spaces||[]).length>=75)fail(409,'Nombre maximum de lieux atteint.');
+ const source=b.sourceSpaceId==null?null:record.spaces?.find(s=>s.id===b.sourceSpaceId&&
+  places.some(p=>p.spaceId===s.id));
+ if(b.sourceSpaceId!=null&&!source)missing();
+ const roots=source?.pages??orderCelebrationPages(record.pages||[],state.published?.celebrationPageOrder?.[cid])
+  .filter(p=>p.group==='celebration'&&!p.spaceId);
+ if(!roots.length)missing();
+ const id='space:'+crypto.randomUUID(),ids=Object.create(null);
+ for(const p of roots)ids[p.id]='page:'+crypto.randomUUID();
+ const pages=roots.map(p=>{
+  const translations=p.translations??state.localization?.pages?.[p.id];
+  const localized=translations&&Object.fromEntries(Object.entries(translations).map(([lang,v])=>
+   [lang,{...v,blocks:duplicateBlocks(v.blocks)}]));
+  const draft=pageDraft({name:p.name,menuLabel:p.menuLabel,blocks:duplicateBlocks(p.blocks),
+   accessPolicy:p.accessPolicy??{mode:managedPage(p)?ACCESS_MODES.ALL_PRIVATE_TYPES:ACCESS_MODES.PUBLIC},
+   translations:localized},p,ids[p.id],cid,id,known,registry);
+  remap(draft.blocks,ids);
+  if(draft.translations)remap(draft.translations,ids);
+  return draft;
+ });
+ const space=spaceDraft({name:label,visibility:SPACE_VISIBILITIES.PUBLIC,accessScope:'INDIVIDUAL',
+  accessPolicy:{mode:ACCESS_MODES.PUBLIC}},null,id,cid,pages,known,registry);
+ (record.spaces??=[]).push(space);
+ const metadata=(state.celebrationMetadata??={});
+ const item=(metadata[cid]??={});
+ item.places=[...(existingMain?places:[{spaceId:null,name:mainLabel},...places]),{spaceId:id,name:label}];
+ assertUnique(state);
+ if(JSON.stringify(state).length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Capacité dépassée');
+ if(!await writeEditorState(env.EDITOR_BUCKET,current,state))conflict();
+ return reply({...readResult(state,cid),createdPlaceId:id});
+}
+async function renameCelebrationPlace(env,current,cid,b){
+ const label=privateMenuLabel(b.name),state=copy(current.state);
+ const meta=(state.celebrationMetadata??={});
+ const item=(meta[cid]??={});
+ const places=(item.places??=[]);
+ const record=state.drafts?.[cid];
+ if(!record)missing();
+ const id=b.spaceId??null;
+ const existing=places.find(p=>p.spaceId===id);
+ const space=id===null?null:record.spaces?.find(s=>s.id===id);
+ if(id!==null&&(!existing||!space))missing();
+ if(places.some(p=>p.spaceId!==id&&p.name.localeCompare(label,'fr',{sensitivity:'base'})===0)||
+    (record.spaces||[]).some(s=>s.id!==id&&s.name.localeCompare(label,'fr',{sensitivity:'base'})===0))
+  fail(409,'Ce sous-titre existe déjà dans cette célébration.');
+ if(existing)existing.name=label;
+ else places.unshift({spaceId:null,name:label});
+ if(space){
+  space.name=label;
+  const released=state.published?.drafts?.[cid]?.spaces?.find(s=>s.id===id);
+  if(released&&state.published.privateSpaceReleases?.[id]?.celebrationId===cid)released.name=label;
+ } // A rename never publishes a draft or changes an audience.
+ if(!await writeEditorState(env.EDITOR_BUCKET,current,state))conflict();
+ return reply(readResult(state,cid));
+}
+async function setCelebrationPlaceVisibility(env,current,cid,b){
+ const state=copy(current.state),pub=state.published,record=state.drafts?.[cid];
+ const id=b.spaceId??null;
+ if(typeof b.hidden!=='boolean'||!pub||!record)invalid();
+ if(!state.celebrationMetadata?.[cid]?.places?.some(p=>p.spaceId===id))missing();
+ if(id!==null&&!record.spaces?.some(s=>s.id===id))missing();
+ const hidden=(pub.hiddenCelebrationPlaces??={});
+ const flags=(hidden[cid]??={}),key=id??'original';
+ if(b.hidden)flags[key]=true;else delete flags[key];
+ // Pause exposure without discarding the released pages or their grants.
+ // Existing revision fences remain valid; no audience nor content changed.
+ if(!await writeEditorState(env.EDITOR_BUCKET,current,state))conflict();
+ return reply(readResult(state,cid));
+}
 async function duplicateCanonicalVersion(env,current,cid,b,known,registry){
  const state=copy(current.state),record=state.drafts?.[cid];
  const roots=record?.pages?.filter(p=>p.group==='celebration'&&!managedPage(p))||[];
@@ -555,10 +636,10 @@ export async function handlePrivateEditorCommand(request,env){
   if((request.headers.get('content-type')??'').split(';')[0]!=='application/json')return reply({ok:false,error:'Format invalide'},415);
   const raw=await request.text();if(raw.length>EDITOR_SNAPSHOT_LIMIT)fail(413,'Commande trop volumineuse');
   let b;try{b=JSON.parse(raw)}catch{invalid()}
-  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-version','duplicate-page','change-version','rename-menu','move-celebration-page'].includes(b.action))invalid();
+  if(!obj(b)||!['save','publish','unpublish','delete','celebration-visibility','celebration-access','reconcile','page-access','create-celebration','ensure-standard-pages','duplicate-place','rename-place','place-visibility','duplicate-version','duplicate-page','change-version','rename-menu','move-celebration-page'].includes(b.action))invalid();
   safeJSON(b);
   const fields={save:['spaces','pages'],publish:['kind','id','spaceId'],unpublish:['kind','id','spaceId','visibility'],
-   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-version':['name','scope','categoryId','languageId'],'duplicate-page':['id','name'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction','before','expectedOrder']};
+   delete:['kind','id','spaceId'],'celebration-visibility':['visibility'],'celebration-access':['accessPolicy'],reconcile:[],'page-access':['id','accessPolicy'],'create-celebration':['archangel','cycleYear'],'ensure-standard-pages':[],'duplicate-place':['name','originalName','sourceSpaceId'],'rename-place':['name','spaceId'],'place-visibility':['spaceId','hidden'],'duplicate-version':['name','scope','categoryId','languageId'],'duplicate-page':['id','name'],'change-version':['spaceId','pageId','languageId','targetLanguageId'],'rename-menu':['id','spaceId','menuLabel'],'move-celebration-page':['id','neighborId','direction','before','expectedOrder']};
   keysOnly(b,['action','celebration','expectedRevision',...fields[b.action]]);
   if(!expectedRevisionMatches(b.expectedRevision,current.state.version))conflict();
   const cid=b.celebration,known=await catalogue(env.DB,cid);
@@ -573,6 +654,9 @@ export async function handlePrivateEditorCommand(request,env){
   const registry=createLanguageRegistry(state.localization?.registry??state.published.languageRegistry);
   if(b.action==='ensure-standard-pages')return await ensureCanonicalPages(env,current,cid);
   if(b.action==='create-celebration')return await createCanonicalCelebration(env,current,cid,b,actor);
+  if(b.action==='place-visibility')return await setCelebrationPlaceVisibility(env,current,cid,b);
+  if(b.action==='rename-place')return await renameCelebrationPlace(env,current,cid,b);
+  if(b.action==='duplicate-place')return await duplicateCelebrationPlace(env,current,cid,b,known,registry);
   if(b.action==='duplicate-version')return await duplicateCanonicalVersion(env,current,cid,b,known,registry);
   const idMap=Object.create(null);let changed=false,createdPageId=null;
   if(b.action==='reconcile'){

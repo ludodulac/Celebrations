@@ -44,7 +44,7 @@ async function fixture(){
  let state={version:1,drafts:{'41':{pages:[{id:'mercredi-41',name:'Public',group:'celebration',visibility:'published',blocks:[{kind:'text',text:'PUBLIC'}]}]}},
   shared:{pages:[],homeId:'',celebrationVisibility:{'41':'published'}},plans:[],mediaCatalogue:[]};
  let etag=1,failD1=false,failCAS=false,batches=0,writes=0;
- const DB={prepare(sql){return {bind(...params){const stmt=db.prepare(sql);
+ const DB={prepare(sql){return {async all(){return {results:db.prepare(sql).all()}},bind(...params){const stmt=db.prepare(sql);
   const run=()=>({meta:{changes:Number(stmt.run(...params).changes)}});
   return {first:async()=>stmt.get(...params)??null,all:async()=>({results:stmt.all(...params)}),run:async()=>run(),_run:run}
  } }},async batch(stmts){
@@ -711,6 +711,114 @@ test('private MP4 links stream only for a member authorized to view the publishe
   assert.equal(video.headers.get('content-disposition'),'inline');
   assert.equal(video.headers.get('content-range'),'bytes 0-3/48000');
   assert.match(video.headers.get('cache-control'),/no-store/);
+  assert.equal(reads,1);
+ }finally{f.close()}
+});
+
+test('place duplication builds independent drafts and keeps Gabriel membership and releases intact',async()=>{
+ const f=await fixture();
+ const before=f.state;
+ const out=await f.send({action:'duplicate-place',originalName:'Québec',name:'France'});
+ assert.equal(out.status,200,JSON.stringify(out));
+ const place=out.record.spaces.find(s=>s.id===out.createdPlaceId);
+ assert.equal(place.celebrationId,'41');
+ assert.equal(place.publicationStatus,'draft');
+ assert.equal(place.pages[0].publicationStatus,'draft');
+ assert.notEqual(place.pages[0].id,'mercredi-41');
+ assert.equal(place.pages[0].blocks[0].text,'PUBLIC');
+ assert.notEqual(place.pages[0].blocks[0].id,before.drafts['41'].pages[0].blocks[0].id);
+ assert.deepEqual(f.state.drafts['41'].pages,before.drafts['41'].pages);
+ assert.deepEqual(f.state.published,before.published);
+ const twin=await f.send({action:'duplicate-place',sourceSpaceId:place.id,name:'Belgique'});
+ assert.equal(twin.status,200,JSON.stringify(twin));
+ assert.equal(twin.places.length,3);
+ assert.notEqual(twin.record.spaces.find(s=>s.id===twin.createdPlaceId).pages[0].id,place.pages[0].id);
+ const collision=await f.send({action:'duplicate-place',name:'quebec'});
+ assert.equal(collision.status,409);
+});
+
+test('places require explicit publication and the same enrolment protects both sets of member pages',async()=>{
+ const f=await fixture();try{
+  const createMember=await f.send({action:'save',pages:[page('draft-page:gabriel',{
+   name:'Réservée au Québec',accessPolicy:{mode:'ALL_PRIVATE_TYPES'},group:'celebration',
+   blocks:[{kind:'text',text:'CONTENU MEMBRE ORIGINE'}]
+  })]});
+  assert.equal(createMember.status,200);
+  const oldMemberId=createMember.idMap['draft-page:gabriel'];
+  assert.equal((await f.publish('page',oldMemberId)).status,200);
+  const copy=await f.send({action:'duplicate-place',originalName:'Québec',name:'France'});
+  assert.equal(copy.status,200,JSON.stringify(copy));
+  const other=copy.record.spaces.find(s=>s.id===copy.createdPlaceId);
+  const publicId=other.pages.find(p=>p.accessPolicy.mode==='PUBLIC').id;
+  const privateId=other.pages.find(p=>p.accessPolicy.mode==='ALL_PRIVATE_TYPES').id;
+  const site=async()=>await (await handleEditorPublication(new Request(SITE+'/api/editor-publication?celebration=41'),f.env)).json();
+  assert.equal((await site()).celebrationPlaces['41'].main,'Québec');
+  assert.deepEqual((await site()).celebrationPlaces['41'].places,[]);
+  assert.equal((await f.member(privateId)).status,404);
+  assert.equal((await f.member(oldMemberId)).status,200);
+  assert.equal((await f.publish('space',other.id)).status,200);
+  assert.deepEqual((await site()).celebrationPlaces['41'].places,[]);
+  assert.equal((await f.publish('page',publicId,other.id)).status,200);
+  assert.equal((await f.publish('page',privateId,other.id)).status,200);
+  const visible=await site();
+  assert.deepEqual(visible.celebrationPlaces['41'].places,[{id:other.id,name:'France',pageId:publicId}]);
+  assert.ok(visible.record.spaces[0].pages.some(p=>p.id===publicId));
+  assert.ok(!JSON.stringify(visible).includes('CONTENU MEMBRE ORIGINE'));
+  assert.ok(!JSON.stringify(visible).includes(privateId));
+  assert.equal((await f.member(privateId)).status,200);
+  assert.equal(f.db.prepare('select count(*) n from celebrations_directory_private_space_enrollments').get().n,0);
+  assert.equal(f.db.prepare('select count(*) n from celebrations_directory_person_celebrations').get().n,1);
+  assert.equal((await f.send({action:'place-visibility',spaceId:null,hidden:true})).status,200);
+  assert.equal((await site()).celebrationPlaces['41'].mainHidden,true);
+  assert.deepEqual((await site()).record.pages,[]);
+  assert.equal((await f.member(oldMemberId)).status,404);
+  assert.equal((await f.member(privateId)).status,200);
+  assert.equal((await f.send({action:'place-visibility',spaceId:null,hidden:false})).status,200);
+  assert.equal((await f.member(oldMemberId)).status,200);
+  assert.equal((await f.send({action:'place-visibility',spaceId:other.id,hidden:true})).status,200);
+  assert.deepEqual((await site()).celebrationPlaces['41'].places,[]);
+  assert.equal((await f.member(privateId)).status,404);
+  assert.equal((await f.member(oldMemberId)).status,200);
+  assert.equal((await f.send({action:'place-visibility',spaceId:other.id,hidden:false})).status,200);
+  assert.equal((await f.member(privateId)).status,200);
+  assert.equal((await f.send({action:'rename-place',spaceId:other.id,name:'France métropolitaine'})).status,200);
+  assert.equal((await site()).celebrationPlaces['41'].places[0].name,'France métropolitaine');
+  assert.equal((await f.send({action:'unpublish',kind:'space',id:other.id})).status,200);
+  assert.deepEqual((await site()).celebrationPlaces['41'].places,[]);
+  assert.equal((await f.member(privateId)).status,404);
+  assert.equal((await f.member(oldMemberId)).status,200);
+ }finally{f.close()}
+});
+
+test('a location’s uploaded MP4 is available only through a released public page at a visible place',async()=>{
+ const f=await fixture();try{
+  const c=await f.send({action:'duplicate-place',originalName:'Québec',name:'France'});
+  assert.equal(c.status,200);
+  const target=c.record.spaces[0];
+  const p=target.pages[0];
+  const filename='00000000-0000-4000-8000-000000000075.mp4',src='/media/new/'+filename;
+  p.blocks=[{id:'vid',kind:'video',text:'Vidéo publique',href:src}];
+  const get=f.env.EDITOR_BUCKET.get;
+  let reads=0;
+  f.env.EDITOR_BUCKET.get=async(key,options)=>{
+   if(key===EDITOR_SNAPSHOT_KEY)return get(key,options);
+   assert.equal(key,'editor-trials/uploads/'+filename);
+   reads++;
+   return {size:4,body:Uint8Array.of(0,0,0,24),httpMetadata:{contentType:'video/mp4'}};
+  };
+  f.env.EDITOR_BUCKET.head=async()=>({size:48000});
+  const getMedia=()=>handlePublicEditorUpload(new Request(SITE+src,{headers:{range:'bytes=0-3'}}),f.env);
+  assert.equal((await f.send({action:'save',spaces:[target]})).status,200);
+  assert.equal((await getMedia()).status,404);
+  assert.equal((await f.publish('space',target.id)).status,200);
+  assert.equal((await getMedia()).status,404);
+  assert.equal(reads,0);
+  assert.equal((await f.publish('page',p.id,target.id)).status,200);
+  const live=await getMedia();assert.equal(live.status,206,await live.clone().text());
+  assert.equal(live.headers.get('content-type'),'video/mp4');
+  assert.equal(reads,1);
+  assert.equal((await f.send({action:'place-visibility',spaceId:target.id,hidden:true})).status,200);
+  assert.equal((await getMedia()).status,404);
   assert.equal(reads,1);
  }finally{f.close()}
 });

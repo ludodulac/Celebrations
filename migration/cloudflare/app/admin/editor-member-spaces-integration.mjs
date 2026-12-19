@@ -253,8 +253,49 @@ export function mountExistingEditorMemberSpaces(root,{
       const retry=button('Terminer la publication');retry.onclick=()=>void mutate('reconcile');spaces.append(retry);
     }
     if(needsReload){const retry=button('Recharger');retry.onclick=()=>void loadCanonical();spaces.append(retry)}
+    const places=Array.isArray(snapshot.places)?snapshot.places:[];
+    const main=places.find(p=>p.spaceId===null);
+    const placesHeader=node('section');placesHeader.className='card';
+    placesHeader.append(node('h3','Lieux de cette célébration'),
+      node('p','Même titre et même inscription. Chaque copie reste en brouillon.'));
+    async function placeAction(source,rename=false){
+      const fields=[{name:'name',label:'Sous-titre du lieu',value:rename?(source?.name||''):'',required:true,maxLength:95}];
+      if(!rename&&!main)fields.unshift({name:'originalName',label:'Sous-titre du lieu d’origine',required:true,maxLength:95});
+      const answer=await adminDialog(doc,{title:rename?'Modifier le sous-titre':'Dupliquer un lieu',
+        confirm:rename?'Enregistrer':'Créer un brouillon',fields});
+      if(!answer)return;
+      if(rename)await mutate('rename-place',{spaceId:source?.spaceId??null,name:answer.name});
+      else await mutate('duplicate-place',{sourceSpaceId:source?.spaceId??null,name:answer.name,
+        ...(main?{}:{originalName:answer.originalName})});
+    }
+    const rootLabel=button(main?'Modifier le sous-titre : '+main.name:'Donner un sous-titre au lieu d’origine');
+    rootLabel.disabled=!ready();rootLabel.onclick=()=>void placeAction(main,true);
+    const rootCopy=button('Dupliquer le lieu d’origine');rootCopy.disabled=!ready();
+    rootCopy.onclick=()=>void placeAction(main);
+    function placeVisibility(place){
+      const toggle=button(place.hidden?'Réafficher ce lieu':'Masquer ce lieu');
+      toggle.disabled=!ready();toggle.onclick=async()=>{
+        const action=place.hidden?'Réafficher':'Masquer';
+        if(await adminDialog(doc,{title:action+' ce lieu',message:'Les autres lieux et les inscriptions ne changent pas.',confirm:action}))
+          await mutate('place-visibility',{spaceId:place.spaceId,hidden:!place.hidden});
+      };
+      return toggle;
+    }
+    placesHeader.append(rootLabel,rootCopy);
+    if(main)placesHeader.append(placeVisibility(main));
+    spaces.append(placesHeader);
     for(const space of workspace.spaces(celebrationId)){
       const card=node('section');card.className='card member-spaces-card';card.append(node('h3',space.name));
+      const place=places.find(p=>p.spaceId===space.id);
+      if(place){
+        const copyPlace=button('Dupliquer ce lieu'),renamePlace=button('Modifier le sous-titre');
+        copyPlace.disabled=renamePlace.disabled=!ready();
+        copyPlace.onclick=()=>void placeAction(place);
+        renamePlace.onclick=()=>void placeAction(place,true);
+        const live=snapshot.spaceReleases.some(r=>r.spaceId===space.id);
+        card.append(copyPlace,renamePlace);
+        if(live)card.append(placeVisibility(place));
+      }
       for(const page of space.pages){
         const langs=snapshot.languageRegistry.languages.filter(l=>l.id==='fr'?(page.blocks.length>0||!Object.keys(page.translations||{}).length):!!page.translations?.[l.id]);
         for(const lang of langs){
