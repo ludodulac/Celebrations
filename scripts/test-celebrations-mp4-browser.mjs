@@ -38,6 +38,12 @@ try{
    async delete(key){assets.delete(key)}
   };
   const cookie=await testCookie(e.env);
+  const pdf=new FormData();
+  pdf.append('file',new File(['%PDF-1.4\n%%EOF\n'],'Document sans page.pdf',{type:'application/pdf'}));
+  const pdfUpload=await handleEditorMedia(new Request(host+'/api/editor-media?action=upload',{
+   method:'POST',headers:{cookie,origin:host},body:pdf
+  }),e.env);
+  assert.equal(pdfUpload.status,200,await pdfUpload.clone().text());
   const page=await browser.newPage({viewport:{width,height:840},isMobile:width===390,hasTouch:width===390});
   page.setDefaultTimeout(7500);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -78,6 +84,33 @@ try{
   assert.equal(uploaded.type,'video');
   assert.match(uploaded.src,/^\/media\/new\/.*\.mp4$/);
   assert.equal((await handlePublicEditorUpload(new Request(host+uploaded.src),e.env)).status,404);
+  const card=name=>page.locator('.compact-media-library article').filter({has:page.getByRole('heading',{name,exact:true})});
+  const scope=page.getByLabel('Filtrer par célébration ou pages générales');
+  await scope.locator('option[value="102"]').waitFor({state:'attached'});
+  await page.locator('.media-filters > summary').click();
+  await scope.selectOption('102');
+  assert.equal(await card('Exemple.mp4').isVisible(),false);
+  assert.equal(await card('Document sans page.pdf').isVisible(),false);
+  await page.locator('button[data-file-category="all"]').click();
+  assert.equal(await scope.inputValue(),'all');
+  assert.equal(await card('Exemple.mp4').isVisible(),true);
+  assert.equal(await card('Document sans page.pdf').isVisible(),true);
+  await page.locator('.media-filters > summary').click();
+  await scope.selectOption('102');
+  await page.locator('button[data-file-category="videos"]').click();
+  assert.equal(await card('Exemple.mp4').isVisible(),true);
+  await page.locator('.media-filters > summary').click();
+  await scope.selectOption('102');
+  await page.locator('button[data-file-category="autres"]').click();
+  assert.equal(await card('Document sans page.pdf').isVisible(),true);
+  await page.getByLabel('Rechercher un fichier').fill('Ne correspond à rien');
+  assert.equal(await card('Document sans page.pdf').isVisible(),false);
+  await page.getByRole('button',{name:'Effacer les filtres'}).click();
+  assert.equal(await card('Document sans page.pdf').isVisible(),true);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('button[data-tab="media"]').click();
+  await card('Exemple.mp4').waitFor();
+  await card('Document sans page.pdf').waitFor();
   await page.locator('button[data-tab="celebrations"]').click();
   await page.locator('button[data-page-id="preparation-102"]').click();
   await page.locator(".editor-video-preview").click();
@@ -91,7 +124,7 @@ try{
   // Public snapshot stays unchanged until publication, even after choosing a file.
   assert.equal((await handlePublicEditorUpload(new Request(host+uploaded.src),e.env)).status,404);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  assert.equal(assets.size,1);
+  assert.equal(assets.size,2);
   const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/api/editor-open-draft')&&r.ok());
   await page.locator('#save-btn').click();
   await saved;

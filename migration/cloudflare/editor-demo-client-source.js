@@ -249,7 +249,7 @@ async function importFiles(files){
   }
   status.textContent=(success?'✓ '+success+' fichier(s) conservé(s) sur le serveur. ':'')+
    (failures.length?'❌ '+failures.length+' échec(s) : '+failures.join(' ; '):'');
-  if(success&&tab==='media'){mediaCategory='all';mediaSearch='';mediaCelebrationFilter='all';mediaPageFilter='all';}
+  if(success&&tab==='media'){mediaCategory='all';resetMediaFilters();}
   mediaUploadFeedback(failures.length?0:100,status.textContent);
   render();return;
  }
@@ -3893,6 +3893,10 @@ function compactLibraryCard(card){
  return card;
 }
 let mediaSearch='',mediaCelebrationFilter='all',mediaPageFilter='all',mediaVideoTypeFilter='all',mediaSort='recent',mediaUnusedOnly=false;
+function resetMediaFilters(){
+ mediaSearch='';mediaCelebrationFilter='all';mediaPageFilter='all';
+ mediaVideoTypeFilter='all';mediaUnusedOnly=false;
+}
 function media(){
  if(IS_STAGE&&!remoteMediaLoading&&!globalMediaLoaded)void refreshGlobalMedia();
  if(!globalFilesLoading)
@@ -3906,7 +3910,7 @@ function media(){
  const tabs=n('div','file-category-tabs');
  for(const [value,label] of [['all','Tous'],['images','Images'],['autres','Documents'],['audios','Audios'],['videos','Vidéos']]){
   const count=value==='all'?['images','audios','videos','autres','pdf'].reduce((sum,key)=>sum+countFor(key),0):countFor(value)+(value==='autres'?countFor('pdf'):0);
-  const button=b(label+' ('+count+')',()=>{mediaCategory=value;render()},
+  const button=b(label+' ('+count+')',()=>{mediaCategory=value;resetMediaFilters();render()},
    mediaCategory===value?'primary sm':'sm');
   button.dataset.fileCategory=value;button.setAttribute('aria-pressed',String(mediaCategory===value));tabs.append(button);
  }
@@ -3961,7 +3965,9 @@ function media(){
  const searchTools=n('div','media-search-tools'),unusedLabel=n('label','media-unused-filter');
  const unusedFilter=n('input');unusedFilter.type='checkbox';unusedFilter.checked=mediaUnusedOnly;
  unusedLabel.append(unusedFilter,n('span','','Fichiers inutilisés uniquement'));
- searchTools.append(search,unusedLabel);w.append(searchTools);
+ const resetFilters=b('Effacer les filtres',()=>{resetMediaFilters();render();
+  w.querySelector('.media-search')?.focus()},'sm');
+ searchTools.append(search,unusedLabel,resetFilters);w.append(searchTools);
  // Saved pages AND published pages count, including hidden and drafts.
  const allUses=[...remote.flatMap(item=>mediaLinksFor(item)),
   ...historical.flatMap(item=>{
@@ -4014,6 +4020,8 @@ function media(){
    const byUsage=!mediaUnusedOnly||card.dataset.usage==='unused';
    card.hidden=!(byPlace&&byType&&byName&&byUsage);if(!card.hidden)visible++;
   }
+  resetFilters.hidden=!mediaSearch.trim()&&mediaCelebrationFilter==='all'&&mediaPageFilter==='all'&&
+   (mediaCategory!=='videos'||mediaVideoTypeFilter==='all')&&!mediaUnusedOnly;
   empty.textContent=mediaUnusedOnly?'Aucun fichier inutilisé ne correspond aux filtres.':
    'Aucun fichier ne correspond à votre recherche.';
   empty.hidden=visible>0;
