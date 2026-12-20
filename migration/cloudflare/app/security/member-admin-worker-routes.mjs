@@ -1,3 +1,4 @@
+import {mediaLinksShareable,shareableUploadPaths} from '../domain/editor-media-link-policy.mjs';
 // M011-A — server routing for M010-B administration and M009-B identity claims.
 // Imported by existing Workers but DENIED BY DEFAULT. Member pages and their scoped uploads opt in together.
 // Uses the historical D1-backed admin/participant bearer sessions; the site-editor
@@ -101,17 +102,20 @@ export async function routeMemberAdminWorkerRequest(request,env,{
           if(pages.length!==1)return denied(404,'Introuvable');
           return serveAuthorizedPageUpload(request,env,{view:pages[0],filename:url.pathname.slice(MEMBER_PAGE_FILE_PREFIX.length)});
         }
+        const shareablePaths=mediaLinksShareable(env)?shareableUploadPaths(state):null;
         if(memberDocs){
           const publicViews=(published.drafts?.[celebrationId]?.pages||[])
            .map(page=>localizedPublishedPage(page,registry,selectedLanguage,published.translationReleases||{},{},blocked))
            .filter(Boolean);
           const privateViews=await memberPublishedPrivateDocumentViews(request,env,{celebrationId,languageId:selectedLanguage});
-          const documents=memberDocumentCatalogue({privateViews,celebrationViews:pages,
-            publicViews,celebrationId,origin:url.origin});
-          return new Response(request.method==='HEAD'?null:JSON.stringify({documents}),{
+          const files=memberDocumentCatalogue({privateViews,celebrationViews:pages,
+            publicViews,celebrationId,origin:url.origin,shareablePaths,all:!!shareablePaths});
+          const documents=files.filter(item=>item.type==='pdf'||item.type==='file');
+          const body=shareablePaths?{documents,media:files.filter(item=>item.type==='audio'||item.type==='video')}:{documents};
+          return new Response(request.method==='HEAD'?null:JSON.stringify(body),{
            headers:{...securityHeaders,'content-type':'application/json; charset=utf-8'}});
         }
-        for(const view of pages)attachMemberPageFiles(view,url.origin,{celebrationId});
+        for(const view of pages)attachMemberPageFiles(view,url.origin,{celebrationId,shareablePaths});
         return new Response(request.method==='HEAD'?null:JSON.stringify({pages}),{headers:{...securityHeaders,'content-type':'application/json; charset=utf-8'}});
       }catch{return denied(503,'Service indisponible')}
     }

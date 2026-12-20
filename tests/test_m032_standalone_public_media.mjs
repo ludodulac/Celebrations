@@ -184,7 +184,7 @@ test('M032: publishing requires the actual R2 object, never just a catalogue ent
  assert.equal(result.status,404);
  assert.equal(bucket.data.mediaCatalogue[0].publicLink,undefined);
 });
-test('M032/M037: backend retains guarded URL sharing while gallery shows no sharing buttons',()=>{
+test('M032/M037: legacy public-link writes remain guarded; the library only offers a copy action for shareable files',()=>{
  assert.doesNotThrow(()=>new Function(DEMO_CLIENT));
  const src=readFileSync(new URL('../migration/cloudflare/editor-demo-client-source.js',import.meta.url),'utf8');
  assert.match(src,/function copyPermanentMediaUrl/);
@@ -192,6 +192,8 @@ test('M032/M037: backend retains guarded URL sharing while gallery shows no shar
  assert.match(src,/siteConfirm\(publicLink\?/);
  assert.ok(src.includes("n('a','media-picture-link')"),'Picture must remain clickable');
  assert.doesNotMatch(src,/controls\.append\(b\('🔗 Copier l’URL'/);
- assert.match(src,/new URL\(media.src,location.origin\)/);
+ assert.match(src,/media.shareableByLink\?'https:\/\/ronde-des-archanges-universelle.eu':location.origin/);
+ assert.match(src,/new URL\(media.src,origin\)/);
+ assert.match(src,/if\(record.shareableByLink===true\)\s+controls.append\(b\('Copier le lien du fichier'/);
  assert.match(src,/serverRevision=result.revision/);
 });

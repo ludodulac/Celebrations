@@ -3,6 +3,7 @@
 // whether the upload had ever been published. NOT a private member endpoint.
 import {readEditorState,handleEditorMediaFile,publishedMedia,publicCelebrationPages,releasedPublicSpaces} from './editor-publication-api.mjs';
 import {editorUploadPath} from './app/domain/editor-upload-formats.mjs';
+import {mediaLinksShareable,shareableUploadPaths} from './app/domain/editor-media-link-policy.mjs';
 import {hasEditorAccess} from './editor-site-access.mjs';
 import {privatePublicationIds,projectPublicPages} from './app/domain/editor-public-projection-security.mjs';
 import {privateNotFound} from './app/security/member-private-access.mjs';
@@ -73,7 +74,7 @@ const secure=(response,publicFile,downloadRequested=false,fileName='')=>{
  // Only browser-safe image, PDF and MP4 types render inline. Other file formats
  // remain attachments; the user's original same-origin URL is unchanged.
  const mime=(headers.get('content-type')||'').toLowerCase().split(';')[0].trim();
- const inline=['image/jpeg','image/png','image/webp','application/pdf','video/mp4'].includes(mime);
+ const inline=['image/jpeg','image/png','image/webp','application/pdf','video/mp4','audio/mpeg','audio/wav'].includes(mime);
  if(downloadRequested&&response.ok){
   // The same authorization gates still run before any byte reaches the caller.
   // "download=1" only changes content disposition, not access permissions.
@@ -96,7 +97,8 @@ export async function handlePublicEditorUpload(request,env){
   const {state}=await readEditorState(env.EDITOR_BUCKET);
   const entry=(state.mediaCatalogue||[]).find(row=>row?.src===path);
   if(entry&&isPrivateMediaRecord(entry))return privateNotFound();
-  const visible=await publicRelease(state,path,env.DB);
+  const shared=mediaLinksShareable(env)&&shareableUploadPaths(state).has(path);
+  const visible=shared||await publicRelease(state,path,env.DB);
   const editor=visible?false:await hasEditorAccess(request,env);
   if(!visible&&!editor)return privateNotFound();
   const response=await handleEditorMediaFile(request,env);

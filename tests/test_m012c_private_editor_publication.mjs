@@ -912,3 +912,66 @@ test('a members-only download on an otherwise public page stays invisible and in
   assert.match(result.headers.get('content-disposition'),/^attachment;/);
  }finally{f.close()}
 });
+
+test('stable sharing serves the same catalogue file anonymously without releasing its member page or listing',async()=>{
+ const f=await fixture();try{
+  const {root}=await f.create();
+  const old=f.state.drafts['41'].pages.find(p=>p.id===root);
+  const marker='00000000-0000-4000-8000-0000000000';
+  const src=(suffix,ext)=>'/media/new/'+marker+suffix+'.'+ext;
+  const audio=src('11','mp3'),pdf=src('12','pdf'),unused=src('13','mp4'),
+   privateDoc=src('14','pdf'),orphan=src('15','mp3');
+  const get=f.env.EDITOR_BUCKET.get;
+  let reads=0;
+  f.env.EDITOR_BUCKET.get=async(key,options)=>{
+   if(key===EDITOR_SNAPSHOT_KEY)return get(key,options);
+   assert.ok([audio,pdf,unused,privateDoc,orphan].some(p=>key==='editor-trials/uploads/'+p.split('/').at(-1)));
+   reads++;return {size:4,body:Uint8Array.of(1,2,3,4),httpMetadata:{
+    contentType:key.endsWith('.mp3')?'audio/mpeg':key.endsWith('.mp4')?'video/mp4':'application/pdf'
+   }};
+  };
+  f.env.EDITOR_BUCKET.head=async()=>({size:4});
+  Object.assign(f.env,{EDITOR_MEDIA_LINK_ACCESS:'all-by-link',MEMBER_DIRECTORY_API_ENABLED:'true',
+   MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',
+   MEMBER_PAGE_READ_API_ENABLED:'true'});
+  const srcRows=[[audio,'audio'],[pdf,'pdf'],[unused,'video'],[privateDoc,'pdf']];
+  const catalogue=()=>{f.state.mediaCatalogue=srcRows.map(([src,type])=>({id:type+'|'+src,type,src,
+   name:'Fichier '+src.at(-6),source:'uploaded',...(src===privateDoc?{private:true}:{})}));};
+  catalogue();
+  const response=(path,session,method='GET',headers={})=>routeMemberAdminWorkerRequest(new Request(SITE+path,
+   {method,headers:{...headers,...(session?{cookie:'__Host-celebrations_member='+session}:{})}}),f.env);
+  const raw=(path,headers={})=>handlePublicEditorUpload(new Request(SITE+path,{headers}),f.env);
+  const saved=await f.send({action:'save',pages:[{...old,blocks:[
+   {id:'a',kind:'button',text:'Chant réservé',href:audio,download:true},
+   {id:'d',kind:'button',text:'Document réservé',href:pdf,download:true}
+  ]}]});
+  assert.equal(saved.status,200,JSON.stringify(saved));
+  assert.equal((await f.publish('page',root)).status,200);
+  assert.equal((await response('/api/participant/space-page?pageId='+encodeURIComponent(root))).status,404);
+  assert.equal((await response('/api/participant/page-documents?celebration=41')).status,404);
+  const snapshot=JSON.stringify(publicSnapshot(f.state,'41'));
+  for(const src of [audio,pdf,unused,privateDoc])assert.equal(snapshot.includes(src),false);
+  assert.equal(snapshot.includes('Chant réservé'),false);
+  const view=await (await f.member(root)).json();
+  assert.deepEqual(view.blocks.map(b=>b.href),[audio,pdf]);
+  const files=await (await response('/api/participant/page-documents?celebration=41',PART)).json();
+  assert.deepEqual(files.documents.map(x=>x.src),[pdf]);
+  assert.deepEqual(files.media.map(x=>x.src),[audio]);
+  assert.equal((await raw(privateDoc)).status,404);
+  assert.equal((await raw(orphan)).status,404);
+  assert.equal(reads,0);
+  for(const p of [audio,pdf,unused]){
+   const file=await raw(p+'?download=1',{range:'bytes=0-3'});
+   assert.equal(file.status,206,p);
+   assert.match(file.headers.get('content-disposition'),/^attachment;/);
+   assert.match(file.headers.get('x-robots-tag'),/noindex/);
+   assert.deepEqual([...new Uint8Array(await file.arrayBuffer())],[1,2,3,4]);
+  }
+  assert.equal((await f.send({action:'unpublish',kind:'page',id:root})).status,200);
+  const after=await (await response('/api/participant/page-documents?celebration=41',PART)).json();
+  assert.deepEqual(after,{documents:[],media:[]});
+  assert.equal((await raw(audio)).status,200,'a shared link is independent of page visibility');
+  f.env.EDITOR_MEDIA_LINK_ACCESS='';
+  assert.equal((await raw(audio)).status,404,'switching the mode off restores the current policy');
+ }finally{f.close()}
+});

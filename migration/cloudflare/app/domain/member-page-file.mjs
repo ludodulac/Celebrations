@@ -46,27 +46,45 @@ function memberFileHref(view,origin,filename,prior,celebrationId){
  if(prior.searchParams.get('download')==='1')url.searchParams.set('download','1');
  return url.pathname+url.search;
 }
-export function attachMemberPageFiles(view,origin,{celebrationId}={}){
+function stableUploadHref(filename,prior,shareablePaths){
+ const path=FILE_SOURCE+filename;
+ if(!shareablePaths?.has(path))return null;
+ return path+(prior.searchParams.get('download')==='1'?'?download=1':'');
+}
+export function attachMemberPageFiles(view,origin,{celebrationId,shareablePaths}={}){
  mapFileFields(view.blocks,origin,(block,key,filename,prior)=>{
-  block[key]=memberFileHref(view,origin,filename,prior,celebrationId);
+  block[key]=stableUploadHref(filename,prior,shareablePaths)??memberFileHref(view,origin,filename,prior,celebrationId);
  });
  return view;
 }
-const isDocument=filename=>/\.(?:pdf|txt|docx)$/i.test(filename);
-export function memberDocumentCatalogue({privateViews,celebrationViews,publicViews,celebrationId,origin}){
+function galleryType(block,field,filename,all){
+ const type=editorUploadResponseFormat(filename).type;
+ // Illustrations are part of the page, not downloadable gallery entries.
+ if(type==='image')return null;
+ if(type==='pdf'||type==='file')return block.kind==='button'?type:null;
+ if(all&&(block.kind==='audio'||block.kind==='video'&&field==='href'||block.kind==='button'))return type;
+ return null;
+}
+export function memberDocumentCatalogue({privateViews,celebrationViews,publicViews,celebrationId,origin,
+ shareablePaths,all=false}){
  const publicFiles=new Set(),docs=new Map();
- for(const view of publicViews)mapFileFields(view.blocks,origin,(block,_key,filename)=>{
-  if(block.kind==='button'&&isDocument(filename))publicFiles.add(filename);
+ for(const view of publicViews)mapFileFields(view.blocks,origin,(block,field,filename)=>{
+  if(galleryType(block,field,filename,all))publicFiles.add(filename);
  });
  const collect=(views,ordinaryCelebration='')=>{
-  for(const view of views)mapFileFields(view.blocks,origin,(block,_key,filename,prior)=>{
-   if(block.kind!=='button'||!isDocument(filename)||publicFiles.has(filename)||docs.has(filename))return;
-   const name=String(block.text||'').trim().slice(0,120)||'Document';
+  for(const view of views)mapFileFields(view.blocks,origin,(block,field,filename,prior)=>{
+   const type=galleryType(block,field,filename,all);
+   if(!type||publicFiles.has(filename))return;
    const pageName=String(view.name||'').trim().slice(0,160);
+   if(docs.has(filename)){
+    const pages=docs.get(filename).pages;
+    if(pageName&&!pages.includes(pageName))pages.push(pageName);
+    return;
+   }
+   const name=String(block.text||'').trim().slice(0,120)||filename;
    prior.searchParams.delete('download'); // open action does not force download
-   docs.set(filename,{type:filename.endsWith('.pdf')?'pdf':'file',name,
-    src:memberFileHref(view,origin,filename,prior,ordinaryCelebration),
-    pages:pageName?[pageName]:[]});
+   docs.set(filename,{type,name,src:stableUploadHref(filename,prior,shareablePaths)??
+     memberFileHref(view,origin,filename,prior,ordinaryCelebration),pages:pageName?[pageName]:[]});
   });
  };
  collect(privateViews);

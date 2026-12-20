@@ -21,6 +21,7 @@ import {canAccessPage,SPACE_VISIBILITIES,ACCESS_MODES} from './app/domain/member
 import {readLegacyMediaReferences,canSafelyDeleteMedia,inSavedContent} from './app/domain/editor-media-usage-safety.mjs';
 import {handleEditorMultipartUpload} from './app/application/editor-multipart-upload.mjs';
 import {canShareStandaloneMedia} from './app/domain/editor-standalone-public-link.mjs';
+import {mediaLinksShareable,shareableUploadPaths} from './app/domain/editor-media-link-policy.mjs';
 
 const PREFIX='editor-trials/uploads/';
 const SITE=new Set(['www.ronde-des-archanges-universelle.eu','ronde-des-archanges-universelle.eu']);
@@ -626,7 +627,9 @@ export async function handleEditorMedia(request,env){
   // The UI can display DELETE only after the SERVER has established that the
   // item is absent from all saved drafts, publications, translations, private
   // versions, branding and historical D1 references. Unknown = protected.
+  const shareable=mediaLinksShareable(env)?shareableUploadPaths(state):null;
   const items=discoverMedia(legacyEditorView(state)).map(item=>({
+   ...(shareable?.has(item.src)?{shareableByLink:true}:{}),
    ...item,canDelete:canSafelyDeleteMedia(item,state,legacyRefs),
    // Private/language/identity references may not have a navigable page link.
    // Never claim that such an object appears nowhere.

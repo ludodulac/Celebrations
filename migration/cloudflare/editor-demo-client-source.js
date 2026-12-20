@@ -772,7 +772,8 @@ async function createExternalMedia(){
 // M032 — a file's URL and sharing choice are independent of a celebration.
 // Never publish anything automatically when it is uploaded or marked "Inutilisé".
 async function copyPermanentMediaUrl(media){
- const full=new URL(media.src,location.origin).href;
+ const origin=media.shareableByLink?'https://ronde-des-archanges-universelle.eu':location.origin;
+ const full=new URL(media.src,origin).href;
  try{
   if(!navigator.clipboard?.writeText)throw Error('Clipboard absent');
   await navigator.clipboard.writeText(full);
@@ -4071,6 +4072,8 @@ function media(){
   const controls=n('div','file-actions');
   if(chosenBlock&&mediaCategory==='audios'&&record.type==='audio')
    controls.append(b('Insérer dans le lecteur',()=>attachChosenAudio(record),'sm primary'));
+  if(record.shareableByLink===true)
+   controls.append(b('Copier le lien du fichier',()=>void copyPermanentMediaUrl(record),'sm'));
   controls.append(b('Renommer',()=>void renameMedia(record),'sm'));
   controls.append(b('Supprimer',()=>void removeMediaFromAdmin(record,refs),'sm'));
   card.append(controls);

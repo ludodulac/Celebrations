@@ -12,7 +12,8 @@ import {createCelebrationPageLinks} from '../domain/celebration-page-links.mjs';
 import {isPrivateMediaReference,publicMediaBindingsSafe} from '../security/public-media-boundary.mjs';
 import {editorUploadFilename,editorUploadResponseFormat} from '../domain/editor-upload-formats.mjs';
 import {attachMemberPageFiles,isPublishedPageFile} from '../domain/member-page-file.mjs';
-import {handleEditorMediaFile} from '../../editor-publication-api.mjs';
+import {mediaLinksShareable,shareableUploadPaths} from '../domain/editor-media-link-policy.mjs';
+import {handleEditorMediaFile,readEditorState} from '../../editor-publication-api.mjs';
 
 const {memberDestination,memberHref}=createCelebrationPageLinks();
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -151,7 +152,11 @@ export function canonicalPrivatePageOptions(env,pageId,{languageId,memberFile}={
       };
       const view=await pageView(page,loaders,languageId,context,allowMemberTarget);
       if(!view)return privateNotFound();
-      if(!memberFile)return Response.json(attachMemberPageFiles(view,new URL(request.url).origin));
+      if(!memberFile){
+       const shareablePaths=mediaLinksShareable(env)?
+        shareableUploadPaths((await readEditorState(env.EDITOR_BUCKET)).state):null;
+       return Response.json(attachMemberPageFiles(view,new URL(request.url).origin,{shareablePaths}));
+      }
       return serveAuthorizedPageUpload(request,env,{view,filename:memberFile});
     }};
 }
