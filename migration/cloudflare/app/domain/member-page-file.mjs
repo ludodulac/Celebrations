@@ -1,19 +1,29 @@
-import {editorUploadFilename} from './editor-upload-formats.mjs';
+import {editorUploadFilename,editorUploadResponseFormat} from './editor-upload-formats.mjs';
+import {isOfficialEditorHost} from '../security/editor-route-policy.mjs';
 
 export const MEMBER_PAGE_FILE_PREFIX='/api/participant/page-file/';
 export const isMemberPageFilePath=path=>path.startsWith(MEMBER_PAGE_FILE_PREFIX);
 const FILE_SOURCE='/media/new/';
-const safeDocumentOrImage=name=>/\.(?:pdf|txt|docx|jpe?g|png|webp)$/i.test(name);
-const safeAudio=name=>/\.(?:mp3|wav)$/i.test(name);
 const FILE_FIELDS=new Map([['button',['href']],['image',['src']],['video',['cover','href']],['audio',['src']]]);
 
 function editorFileName(value,origin,kind,field){
  if(typeof value!=='string'||value.startsWith('//'))return null;
  let url;try{url=new URL(value,origin);}catch{return null;}
- if(url.origin!==origin||url.username||url.password||!url.pathname.startsWith(FILE_SOURCE))return null;
+ if(url.username||url.password||!url.pathname.startsWith(FILE_SOURCE))return null;
+ if(url.origin!==origin){
+  const current=new URL(origin);
+  // Old editor links may use the other official address. Keep the download
+  // on the address the member is signed into, without sharing their session.
+  if(url.protocol!=='https:'||current.protocol!=='https:'||url.port||current.port||
+     !isOfficialEditorHost(url.hostname)||!isOfficialEditorHost(current.hostname))return null;
+ }
  const filename=url.pathname.slice(FILE_SOURCE.length);
- const valid=kind==='audio'?safeAudio(filename):kind==='video'&&field==='href'?filename.endsWith('.mp4'):safeDocumentOrImage(filename);
- return editorUploadFilename(filename)&&valid?filename:null;
+ if(!editorUploadFilename(filename))return null;
+ // A button can open/download any file that the editor can upload.
+ // Purpose-built readers still only accept files of their own type.
+ const type=editorUploadResponseFormat(filename).type;
+ const expected=kind==='audio'?'audio':kind==='video'&&field==='href'?'video':'image';
+ return kind==='button'||type===expected?filename:null;
 }
 function mapFileFields(blocks,origin,visit){
  for(const block of blocks||[]){

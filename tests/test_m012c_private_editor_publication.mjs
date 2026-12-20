@@ -11,6 +11,7 @@ import {handlePublicEditorUpload} from '../migration/cloudflare/public-upload-ga
 import {publicSnapshot,handleEditorPublication} from '../migration/cloudflare/editor-publication-api.mjs';
 import {handleServerDraft} from '../migration/cloudflare/editor-server-draft-api.mjs';
 import {EDITOR_SNAPSHOT_KEY} from '../migration/cloudflare/app/ports/editor-snapshot-contract.mjs';
+import {routeMemberAdminWorkerRequest} from '../migration/cloudflare/app/security/member-admin-worker-routes.mjs';
 const SITE='https://www.ronde-des-archanges-universelle.eu',ADMIN='a'.repeat(64),PART='b'.repeat(64);
 const TYPE='member-type:chant',P='person:550e8400-e29b-41d4-a716-446655440000',EMAIL='p@example.org';
 const CLAIM='claim:550e8400-e29b-41d4-a716-446655440000';
@@ -820,5 +821,94 @@ test('a location’s uploaded MP4 is available only through a released public pa
   assert.equal((await f.send({action:'place-visibility',spaceId:target.id,hidden:true})).status,200);
   assert.equal((await getMedia()).status,404);
   assert.equal(reads,1);
+ }finally{f.close()}
+});
+
+test('existing download buttons deliver all supported private file types through the published member page',async()=>{
+ const f=await fixture();try{
+  const {root}=await f.create();
+  const old=f.state.drafts['41'].pages.find(p=>p.id===root);
+  const supported=[
+   ['mp3','audio/mpeg'],['wav','audio/wav'],['mp4','video/mp4'],
+   ['pdf','application/pdf'],['jpg','image/jpeg'],['png','image/png'],['webp','image/webp'],
+   ['txt','text/plain'],['docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+  ];
+  const filename=ext=>'00000000-0000-4000-8000-000000000022.'+ext;
+  const src=ext=>'/media/new/'+filename(ext);
+  const external='https://drive.google.com/file/d/FictionalAudioKey1234/view';
+  const foreign='https://files.example.org'+src('mp3');
+  const buttons=supported.map(([ext],i)=>({id:'download-'+ext,kind:'button',text:'Télécharger : '+ext,
+   download:true,href:(i===1?'https://ronde-des-archanges-universelle.eu':'')+src(ext)}));
+  const get=f.env.EDITOR_BUCKET.get;
+  let reads=0;
+  f.env.EDITOR_BUCKET.get=async(key,options)=>{
+   if(key===EDITOR_SNAPSHOT_KEY)return get(key,options);
+   assert.ok(supported.some(([ext])=>key==='editor-trials/uploads/'+filename(ext)));
+   reads++;return {size:4,body:Uint8Array.of(1,2,3,4)};
+  };
+  f.env.EDITOR_BUCKET.head=async()=>({size:4});
+  Object.assign(f.env,{MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',
+   MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',MEMBER_PAGE_READ_API_ENABLED:'true'});
+  const requestFile=(ext,{token=PART,id=root}={})=>routeMemberAdminWorkerRequest(new Request(
+   SITE+'/api/participant/page-file/'+filename(ext)+'?pageId='+encodeURIComponent(id)+'&lang=fr&download=1',
+   {headers:token?{cookie:'__Host-celebrations_member='+token}:{}}),f.env);
+  const blocks=[{kind:'section',columns:[buttons,[
+   {kind:'button',text:'Drive',href:external,download:true},
+   {kind:'button',text:'Externe',href:foreign,download:true}]]}];
+  assert.equal((await f.send({action:'save',pages:[{...old,blocks}]})).status,200);
+  assert.equal((await requestFile('mp3')).status,404,'a draft does not grant access');
+  assert.equal((await f.publish('page',root)).status,200);
+  const view=await (await f.member(root)).json();
+  assert.deepEqual(view.blocks[0].columns[1].map(b=>b.href),[external,foreign]);
+  for(const [i,[ext,mime]] of supported.entries()){
+   const button=view.blocks[0].columns[0][i];
+   assert.equal(button.href,'/api/participant/page-file/'+filename(ext)+'?pageId='+encodeURIComponent(root)+'&lang=fr');
+   assert.equal(button.download,true);
+   assert.equal((await requestFile(ext,{token:null})).status,404);
+   assert.equal((await handlePublicEditorUpload(new Request(SITE+src(ext)),f.env)).status,404);
+   const response=await requestFile(ext);
+   assert.equal(response.status,200,ext);
+   assert.equal(response.headers.get('content-type'),mime);
+   assert.match(response.headers.get('content-disposition'),/^attachment;/);
+   assert.match(response.headers.get('cache-control'),/no-store/);
+   assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[1,2,3,4]);
+  }
+  assert.equal((await requestFile('mp3',{id:'mercredi-41'})).status,404);
+  assert.equal(reads,supported.length);
+  assert.equal((await f.send({action:'unpublish',kind:'page',id:root})).status,200);
+  assert.equal((await requestFile('mp3')).status,404);
+  assert.equal(reads,supported.length);
+ }finally{f.close()}
+});
+
+test('a members-only download on an otherwise public page stays invisible and inaccessible to guests',async()=>{
+ const f=await fixture();try{
+  const id='mercredi-41';
+  const filename='00000000-0000-4000-8000-000000000022.mp3',src='/media/new/'+filename;
+  Object.assign(f.env,{MEMBER_DIRECTORY_API_ENABLED:'true',MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',
+   MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',MEMBER_PAGE_READ_API_ENABLED:'true'});
+  const cookie='__Host-celebrations_member='+PART;
+  const get=f.env.EDITOR_BUCKET.get;
+  f.env.EDITOR_BUCKET.get=async(key,options)=>key===EDITOR_SNAPSHOT_KEY?get(key,options):
+   key==='editor-trials/uploads/'+filename?{size:4,body:Uint8Array.of(1,2,3,4)}:null;
+  f.env.EDITOR_BUCKET.head=async()=>({size:4});
+  // The snapshot is synthetic; it represents a live public page whose
+  // download block is subject to the existing category policy.
+  const current=f.state.drafts['41'].pages[0];
+  current.blocks.push({id:'play-salama',kind:'button',text:'Chant privé',
+   href:src,download:true,accessPolicy:policy});
+  f.state.published={shared:{pages:[]},drafts:structuredClone(f.state.drafts),
+   celebrationVisibility:{'41':'published'},plans:[]};
+  assert.doesNotMatch(JSON.stringify(publicSnapshot(f.state,'41')),/Chant privé|000000000022/);
+  const call=(path,session)=>routeMemberAdminWorkerRequest(new Request(SITE+path,
+   {headers:session?{cookie:session}:{}}),f.env);
+  const projection=await (await call('/api/participant/celebration-blocks?celebration=41',cookie)).json();
+  const button=projection.pages.find(page=>page.id===id).blocks.find(block=>block.id==='play-salama');
+  assert.match(button.href,/^\/api\/participant\/page-file\/.*&celebration=41$/);
+  assert.equal((await call(button.href+'&download=1')).status,404);
+  assert.equal((await handlePublicEditorUpload(new Request(SITE+src),f.env)).status,404);
+  const result=await call(button.href+'&download=1',cookie);
+  assert.equal(result.status,200);
+  assert.match(result.headers.get('content-disposition'),/^attachment;/);
  }finally{f.close()}
 });
