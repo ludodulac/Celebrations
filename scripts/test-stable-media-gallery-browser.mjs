@@ -5,8 +5,9 @@ import {handleTrialSite} from '../migration/cloudflare/editor-trial-site-page.mj
 const host='https://www.ronde-des-archanges-universelle.eu';
 const marker='/media/new/00000000-0000-4000-8000-0000000000';
 const publicPdf=marker+'11.pdf',memberPdf=marker+'12.pdf',memberAudio=marker+'13.mp3';
+const publicVideo='https://youtu.be/abcDEF01234',memberVideo='https://youtube.com/watch?v=defABC01234';
 const home={id:'accueil-celebration-102',name:'Accueil',group:'celebration',visibility:'published',
- blocks:[{kind:'button',text:'Notice publique',href:publicPdf}]};
+ blocks:[{kind:'button',text:'Notice publique',href:publicPdf},{kind:'button',text:'Conférence publique',href:publicVideo,displayAsButton:true}]};
 const payload={ok:true,revision:1,record:{pages:[home]},shared:{pages:[]},plans:[],
  celebrationVisible:true,celebrationVisibility:{'102':'published'},media:[]};
 const env={EDITOR_MEDIA_LINK_ACCESS:'all-by-link',MEMBER_DIRECTORY_API_ENABLED:'true',
@@ -36,7 +37,8 @@ try {
    if(path==='/api/participant/page-documents'){
     assert.equal(member,true);
     return route.fulfill({json:{documents:[{type:'pdf',name:'Notice des inscrits',src:memberPdf,pages:['Jeudi']}],
-     media:[{type:'audio',name:'Chant des inscrits',src:memberAudio,pages:['Jeudi']}]}});
+     media:[{type:'audio',name:'Chant des inscrits',src:memberAudio,pages:['Jeudi']},
+      {type:'video',name:'Conférence Loïc réservée',src:memberVideo,pages:['Mercredi']}]}});
    }
    if(path==='/__editor/voir-le-site'){
     const response=await handleTrialSite(new Request(url),env);
@@ -56,6 +58,14 @@ try {
    assert.equal(await tab.getByText('Notice des inscrits',{exact:true}).count(),0);
    assert.equal(await tab.getByText('Chant des inscrits',{exact:true}).count(),0);
   }
+  await tab.getByRole('button',{name:'Vidéos',exact:true}).click();
+  await tab.getByRole('link',{name:'Conférence publique',exact:true}).waitFor({timeout:8000});
+  const reservedVideo=tab.getByRole('link',{name:'Conférence Loïc réservée',exact:true});
+  if(member){
+   await reservedVideo.waitFor({timeout:8000});
+   await reservedVideo.click();
+   assert.match(await tab.locator('iframe.media-video:visible').getAttribute('src'),/youtube-nocookie.*defABC01234/);
+  }else assert.equal(await reservedVideo.count(),0);
   assert.deepEqual(errors,[]);
   console.log(width,member?'inscrit':'visiteur',': catalogue vérifié');
   await tab.close();

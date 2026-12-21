@@ -24,3 +24,22 @@ export function siteVideoInfo(href){
   }catch{}
   return null;
  }
+
+// Used by the page and the catalogue. A Drive button can also be a PDF:
+// count it only when the editor would render it as a player, not as a button.
+export function isLinkedGalleryVideo(block){
+ const href=typeof block?.href==='string'?block.href.trim():'';
+ if(!href||href.startsWith('//'))return false;
+ if(block.kind==='video')return true;
+ if(block.kind!=='button')return false;
+ if(/\.(?:mp4|webm|mov|ogg)(?:$|[?#])/i.test(href))return true;
+ const info=siteVideoInfo(href);
+ return !!info&&(info.provider!=='drive'||block.displayAsButton!==true);
+}
+
+export function isExternalGalleryVideoSource(href){
+ try{
+  const url=new URL(href);
+  return url.protocol==='https:'&&!url.username&&!url.password;
+ }catch{return false;}
+}

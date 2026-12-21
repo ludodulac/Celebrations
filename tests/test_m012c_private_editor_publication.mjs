@@ -934,6 +934,9 @@ test('stable sharing serves the same catalogue file anonymously without releasin
   Object.assign(f.env,{EDITOR_MEDIA_LINK_ACCESS:'all-by-link',MEMBER_DIRECTORY_API_ENABLED:'true',
    MEMBER_DIRECTORY_OFFICIAL_ENABLED:'true',MEMBER_DIRECTORY_API_HOST:'ronde-des-archanges-universelle.eu',
    MEMBER_PAGE_READ_API_ENABLED:'true'});
+  const lecture='https://youtube.com/watch?v=abcDEF01234',legacy='https://youtu.be/defABC01234';
+  const drive='https://drive.google.com/file/d/syntheticDrive2026/view';
+  const hidden='https://youtu.be/hidABC01234';
   const srcRows=[[audio,'audio'],[pdf,'pdf'],[unused,'video'],[privateDoc,'pdf']];
   const catalogue=()=>{f.state.mediaCatalogue=srcRows.map(([src,type])=>({id:type+'|'+src,type,src,
    name:'Fichier '+src.at(-6),source:'uploaded',...(src===privateDoc?{private:true}:{})}));};
@@ -943,20 +946,25 @@ test('stable sharing serves the same catalogue file anonymously without releasin
   const raw=(path,headers={})=>handlePublicEditorUpload(new Request(SITE+path,{headers}),f.env);
   const saved=await f.send({action:'save',pages:[{...old,blocks:[
    {id:'a',kind:'button',text:'Chant réservé',href:audio,download:true},
-   {id:'d',kind:'button',text:'Document réservé',href:pdf,download:true}
+   {id:'d',kind:'button',text:'Document réservé',href:pdf,download:true},
+   {id:'v',kind:'video',text:'Conférence réservée',href:lecture},
+   {id:'l',kind:'button',text:'Ancien lien vidéo',href:legacy,displayAsButton:true},
+   {id:'g',kind:'video',text:'Vidéo Drive',href:drive},
+   {id:'h',kind:'video',text:'Bloc masqué',href:hidden,hideOnSite:true}
   ]}]});
   assert.equal(saved.status,200,JSON.stringify(saved));
   assert.equal((await f.publish('page',root)).status,200);
   assert.equal((await response('/api/participant/space-page?pageId='+encodeURIComponent(root))).status,404);
   assert.equal((await response('/api/participant/page-documents?celebration=41')).status,404);
   const snapshot=JSON.stringify(publicSnapshot(f.state,'41'));
-  for(const src of [audio,pdf,unused,privateDoc])assert.equal(snapshot.includes(src),false);
+  for(const src of [audio,pdf,unused,privateDoc,lecture,legacy,drive,hidden])assert.equal(snapshot.includes(src),false);
   assert.equal(snapshot.includes('Chant réservé'),false);
   const view=await (await f.member(root)).json();
-  assert.deepEqual(view.blocks.map(b=>b.href),[audio,pdf]);
+  assert.deepEqual(view.blocks.map(b=>b.href),[audio,pdf,lecture,legacy,drive]);
   const files=await (await response('/api/participant/page-documents?celebration=41',PART)).json();
   assert.deepEqual(files.documents.map(x=>x.src),[pdf]);
-  assert.deepEqual(files.media.map(x=>x.src),[audio]);
+  assert.deepEqual(new Set(files.media.map(x=>x.src)),new Set([audio,lecture,legacy,drive]));
+  assert.equal(files.media.filter(x=>x.type==='video').length,3);
   assert.equal((await raw(privateDoc)).status,404);
   assert.equal((await raw(orphan)).status,404);
   assert.equal(reads,0);
