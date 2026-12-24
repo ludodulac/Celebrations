@@ -488,3 +488,90 @@ test('A revoked account with a password cannot be transferred through re-invitat
   assert.equal(f.sqlite.prepare('select email from celebrations_participants where email=?').get(CORRECTED),undefined);
  }finally{mock.restore();f.sqlite.close();}
 });
+
+const correctionCommand=(access,revision=1)=>({action:'reconcile_activated_email',personId:P,verified:true,
+ expectedEmail:CORRECTED,previousEmail:MAIL,expectedStatus:access.status,
+ expectedRevision:revision,expectedBindingUpdatedAt:access.updatedAt,verificationMethod:'independent_records'});
+async function activatedCorrectionFixture(f,{revoked=true}={}){
+ const old=await issueFromAdmin(f);
+ assert.equal((await activateAt(f,MAIL,old.activationToken)).status,200);
+ const login=await f.request({action:'participant_login_derived',email:MAIL,
+  password_proof:proof(oldPassword,'a'.repeat(64))},{target:'/api/auth'});
+ assert.equal(login.status,200);
+ const token=(await login.json()).token;
+ const reset=await issueFromAdmin(f,{action:'reset_member_password',personId:P,verified:true});
+ if(revoked)await revokeMember(f.env.DB,P,'operator@example.invalid');
+ await correctAddress(f);
+ const access=await getMemberAccessStatus(f.env.DB,P);
+ assert.equal(access.addressChangeRequired,true);
+ assert.equal(access.previousEmail,MAIL);
+ return {token,reset,command:correctionCommand(access)};
+}
+for(const revoked of [false,true])test('Explicit activated address correction: '+(revoked?'revoked':'active')+' account, fresh activation, no inherited credentials or sessions',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const {token,reset,command}=await activatedCorrectionFixture(f,{revoked});
+  assert.equal((await adminMember(f,{...command,verified:false})).status,400);
+  assert.equal((await adminMember(f,{...command,expectedRevision:0})).status,409);
+  assert.equal((await adminMember(f,{...command,expectedBindingUpdatedAt:'2020-01-01T00:00:00Z'})).status,409);
+  assert.equal((await adminMember(f,command,{admin:false})).status,401);
+  assert.equal((await adminMember(f,{...command,verificationMethod:'email_only'})).status,400);
+  assert.equal((await adminMember(f,{...command,expectedStatus:revoked?'active':'revoked'})).status,409);
+  const fresh=await issueFromAdmin(f,command);
+  assert.equal(fresh.email,CORRECTED);assert.equal(fresh.validForHours,120);
+  assert.equal((await getMemberAccessStatus(f.env.DB,P)).status,'invited');
+  const former=f.sqlite.prepare('select password_hash,password_salt,answer_1_hash,answer_2_hash,registered_at from celebrations_participants where email=?').get(MAIL);
+  assert.deepEqual(Object.values(former).slice(0,4),[null,null,null,null]);
+  assert.ok(former.registered_at);
+  assert.equal(f.sqlite.prepare('select count(*) n from celebrations_directory_person_celebrations where person_id=?').get(P).n,2);
+  assert.equal(f.sqlite.prepare('select revision from celebrations_directory_admin_revisions where resource_key=?').get(P).revision,2);
+  assert.equal(f.sqlite.prepare('select count(*) n from celebrations_directory_identity_claims where person_id=?').get(P).n,2);
+  assert.equal(await resolveExplicitMemberIdentity(new Request(BASE,{headers:{authorization:'Bearer '+token}}),f.env),null);
+  assert.equal((await f.request({action:'participant_login_derived',email:MAIL,password_proof:proof(oldPassword,'a'.repeat(64))},{target:'/api/auth'})).status,401);
+  assert.equal((await f.request({action:'finish_reset',email:MAIL,token:reset.activationToken,password_salt:'a'.repeat(64),password_proof:proof(oldPassword,'a'.repeat(64))})).status,400);
+  assert.equal((await f.request({action:'participant_register_derived',email:MAIL,...recovery,password_salt:'a'.repeat(64),password_proof:proof(oldPassword,'a'.repeat(64))},{target:'/api/auth'})).status,403);
+  assert.equal((await activateAt(f,MAIL,fresh.activationToken)).status,400);
+  assert.equal((await activateAt(f,CORRECTED,fresh.activationToken)).status,200);
+  assert.equal((await activateAt(f,CORRECTED,fresh.activationToken)).status,400);
+  assert.equal((await adminMember(f,command)).status,409);
+  assert.equal(f.sqlite.prepare('select count(*) n from celebrations_directory_admin_audit where action=\'member-activated-email-reconciled\'').get().n,1);
+  assert.equal(f.sqlite.prepare('PRAGMA foreign_key_check').all().length,0);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('Missing celebrations causes actionable conflict and no changes; renewed after enrollment',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const {command}=await activatedCorrectionFixture(f);
+  f.sqlite.prepare('delete from celebrations_directory_person_celebrations where person_id=?').run(P);
+  const denied=await adminMember(f,command);
+  assert.equal(denied.status,409);
+  assert.match((await denied.json()).error,/Ajoutez d’abord une inscription/);
+  assert.equal(f.sqlite.prepare('select email from celebrations_participants where email=?').get(CORRECTED),undefined);
+  assert.equal(f.sqlite.prepare('select participant_email from celebrations_directory_identity_links where person_id=?').get(P).participant_email,MAIL);
+  f.sqlite.prepare('insert into celebrations_directory_person_celebrations(person_id,celebration_id) values(?,41)').run(P);
+  await issueFromAdmin(f,command);
+ }finally{mock.restore();f.sqlite.close()}
+});
+test('Activated address correction refuses an existing participant, competing old fiche, pending review and rolls back all writes on a token error',async()=>{
+ const f=setup(),mock=fakeBrevo();
+ try{
+  const {command}=await activatedCorrectionFixture(f);
+  f.sqlite.prepare('insert into celebrations_participants(email,password_hash) values(?,?)').run(CORRECTED,'existing');
+  assert.equal((await adminMember(f,command)).status,409);
+  f.sqlite.prepare('delete from celebrations_participants where email=?').run(CORRECTED);
+  f.sqlite.prepare('insert into celebrations_directory_people(id,email_normalized) values(?,?)').run(Q,MAIL);
+  assert.equal((await adminMember(f,command)).status,409);
+  f.sqlite.prepare('delete from celebrations_directory_people where id=?').run(Q);
+  f.sqlite.prepare('insert into celebrations_directory_identity_claims(claim_id,participant_email,person_id) values(?,?,?)')
+   .run('claim:550e8400-e29b-41d4-a716-446655440077',MAIL,P);
+  assert.equal((await adminMember(f,command)).status,409);
+  f.sqlite.prepare('delete from celebrations_directory_identity_claims where status=\'pending\'').run();
+  f.sqlite.exec(`CREATE TRIGGER simulated_token_error BEFORE INSERT ON celebrations_member_email_tokens
+   WHEN NEW.participant_email='corrected@example.invalid' BEGIN SELECT RAISE(ABORT,'simulated'); END`);
+  assert.equal((await adminMember(f,command)).status,409);
+  assert.equal(f.sqlite.prepare('select email from celebrations_participants where email=?').get(CORRECTED),undefined);
+  assert.ok(f.sqlite.prepare('select password_hash from celebrations_participants where email=?').get(MAIL).password_hash);
+  assert.equal(f.sqlite.prepare('select participant_email from celebrations_directory_identity_links where person_id=?').get(P).participant_email,MAIL);
+  assert.equal(f.sqlite.prepare('select revision from celebrations_directory_admin_revisions where resource_key=?').get(P).revision,1);
+ }finally{mock.restore();f.sqlite.close()}
+});

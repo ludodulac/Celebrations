@@ -3,8 +3,8 @@
 // Never trust role/type/person assertions from a browser for authorization.
 import {authorize} from '../../auth-api.mjs';
 import {m021DemoAllowed,m021DemoList,m021DemoCreate,m021DemoDelete} from './m021-demo-members.mjs';
-import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword,restoreHistoricalMember,
-  HistoricalMemberAccountError,HistoricalMemberRecoveryConflict,InvitationAddressChangeConflict} from '../../member-account-api.mjs';
+import {getMemberAccessStatus,inviteMember,revokeMember,resetMemberPassword,restoreHistoricalMember,reconcileActivatedMemberAddress,
+  HistoricalMemberAccountError,HistoricalMemberRecoveryConflict,InvitationAddressChangeConflict,ActivatedAddressChangeConflict,MemberRegistrationRequired} from '../../member-account-api.mjs';
 import {createContactDirectoryD1,toD1CelebrationId}
   from '../persistence/contact-directory-d1.mjs';
 import {isDirectoryPersonId} from '../domain/contact-directory.mjs';
@@ -140,6 +140,13 @@ async function edit(directory,db,env,actor,b,{resolveCanonicalSpace}={}) {
     return {result:await restoreHistoricalMember(db,invalidId(b.personId),actor,{
       expectedEmail:b.expectedEmail,verificationMethod:b.verificationMethod}),audited:true};
   }
+  if(b.action==='reconcile_activated_email') {
+    if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
+    return {result:await reconcileActivatedMemberAddress(db,invalidId(b.personId),actor,{
+      expectedEmail:b.expectedEmail,previousEmail:b.previousEmail,expectedRevision:b.expectedRevision,
+      expectedStatus:b.expectedStatus,expectedBindingUpdatedAt:b.expectedBindingUpdatedAt,
+      verificationMethod:b.verificationMethod}),audited:true};
+  }
   if(b.action==='reset_member_password') {
     if(b.verified!==true)throw new TypeError('Explicit administrative verification required');
     return {result:await resetMemberPassword(db,invalidId(b.personId),actor),audited:true};
@@ -218,6 +225,10 @@ export async function handleMemberDirectoryAdmin(request,env,{
       'Cet ancien compte ne peut pas être récupéré depuis cette fiche. Vérifiez l’adresse, l’inscription et les éventuelles demandes de rapprochement.');
     if(e instanceof InvitationAddressChangeConflict) return error(409,
       'Impossible de renouveler vers cette adresse. Rouvrez la fiche et vérifiez que l’invitation n’a pas déjà été activée et que la nouvelle adresse ne correspond pas à un autre compte.');
+    if(e instanceof MemberRegistrationRequired) return error(409,
+      'Ajoutez d’abord une inscription à une célébration dans cette fiche.');
+    if(e instanceof ActivatedAddressChangeConflict) return error(409,
+      'La correction d’adresse n’est pas possible avec ces données. Rouvrez la fiche et vérifiez les deux adresses, les inscriptions et l’absence d’un autre compte.');
     if(e instanceof RangeError) return error(404,'Élément inexistant');
     if(e instanceof DirectoryDeletionIdentityConflict) return error(409,
       'Suppression bloquée : cette fiche et son compte de connexion ne correspondent pas avec certitude. Vérifiez le rattachement de l’ancien compte avant de réessayer.');

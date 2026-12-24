@@ -33,6 +33,14 @@ function memberDecoySalt(env,e){
  return createHmac("sha256",secret).update("celebrations-member-login-salt-v1\0").update(e).digest("hex");
 }
 
+// A concurrent address correction (or password reset) can revoke the
+// credentials between verification and token issuance. Do not restore a stale session.
+async function issueParticipantSession(db,e,row,raw,expires){
+ const issued=await db.prepare(`INSERT INTO celebrations_participant_sessions(token_hash,participant_email,expires_at)
+  SELECT ?,email,? FROM celebrations_participants WHERE email=? AND password_hash=? AND password_salt=?`)
+  .bind(await sha256(raw),expires,e,row.password_hash,row.password_salt).run();
+ return Number(issued?.meta?.changes)===1;
+}
 async function readSessionRow(db,raw,admin=false){
  if(typeof raw!=="string"||raw.length<32)return null;
  const table=admin?"celebrations_admin_sessions":"celebrations_participant_sessions";
@@ -147,8 +155,7 @@ export async function handleAuth(request,env){
    }
    await reset(env.DB,"participant:"+e);
    const raw=token(),expires=new Date(Date.now()+30*24*3600*1000).toISOString();
-   await env.DB.prepare("INSERT INTO celebrations_participant_sessions(token_hash,participant_email,expires_at) VALUES(?,?,?)")
-    .bind(await sha256(raw),e,expires).run();
+   if(!await issueParticipantSession(env.DB,e,row,raw,expires))return loginDenied();
    return result({ok:true,token:raw,email:e,expires_at:expires});
   }
   if(action==="participant_register_derived"){
@@ -161,7 +168,7 @@ export async function handleAuth(request,env){
    if(await blocked(env.DB,"register:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
    const hashes=await Promise.all([sha256(b.password_proof),sha256(b.answer_1_proof),sha256(b.answer_2_proof)]);
    const updated=await env.DB.prepare(
-    "UPDATE celebrations_participants SET password_salt=?,password_hash=?,question_1=?,answer_1_salt=?,answer_1_hash=?,question_2=?,answer_2_salt=?,answer_2_hash=?,registered_at=?,updated_at=? WHERE email=? AND password_hash IS NULL"
+    "UPDATE celebrations_participants SET password_salt=?,password_hash=?,question_1=?,answer_1_salt=?,answer_1_hash=?,question_2=?,answer_2_salt=?,answer_2_hash=?,registered_at=?,updated_at=? WHERE email=? AND password_hash IS NULL AND registered_at IS NULL"
    ).bind("client180:"+b.password_salt,hashes[0],q1,b.answer_1_salt,hashes[1],q2,b.answer_2_salt,hashes[2],now(),now(),e).run();
    if(!updated.meta?.changes)return result({ok:false,error:"Compte indisponible"},403);
    await reset(env.DB,"register:"+e);return result({ok:true});
@@ -207,7 +214,7 @@ export async function handleAuth(request,env){
    if(!equal(computed,expected)){await failure(env.DB,"participant:"+e);return result({ok:false,error:"Identifiants incorrects."},401)}
    await reset(env.DB,"participant:"+e);
    const raw=token(),expires=new Date(Date.now()+30*24*3600*1000).toISOString();
-   await env.DB.prepare("INSERT INTO celebrations_participant_sessions(token_hash,participant_email,expires_at) VALUES(?,?,?)").bind(await sha256(raw),e,expires).run();
+   if(!await issueParticipantSession(env.DB,e,row,raw,expires))return loginDenied();
    return result({ok:true,token:raw,email:e,expires_at:expires});
   }
   if(action==="participant_session"){
@@ -244,7 +251,7 @@ export async function handleAuth(request,env){
    if(await blocked(env.DB,"register:"+e))return result({ok:false,error:"Réessayez plus tard"},429);
    const ps=token(),s1=token(),s2=token();
    const [ph,h1,h2]=await Promise.all([pbkdf(password,ps),pbkdf(a1,s1),pbkdf(a2,s2)]);
-   const updated=await env.DB.prepare("UPDATE celebrations_participants SET password_salt=?,password_hash=?,question_1=?,answer_1_salt=?,answer_1_hash=?,question_2=?,answer_2_salt=?,answer_2_hash=?,registered_at=?,updated_at=? WHERE email=? AND password_hash IS NULL").bind(ps,ph,q1,s1,h1,q2,s2,h2,now(),now(),e).run();
+   const updated=await env.DB.prepare("UPDATE celebrations_participants SET password_salt=?,password_hash=?,question_1=?,answer_1_salt=?,answer_1_hash=?,question_2=?,answer_2_salt=?,answer_2_hash=?,registered_at=?,updated_at=? WHERE email=? AND password_hash IS NULL AND registered_at IS NULL").bind(ps,ph,q1,s1,h1,q2,s2,h2,now(),now(),e).run();
    if(!updated.meta?.changes){await failure(env.DB,"register:"+e);return result({ok:false,error:"Compte indisponible"},403)}
    await reset(env.DB,"register:"+e);return result({ok:true});
   }

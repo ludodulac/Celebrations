@@ -306,30 +306,38 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
   const stateLabel={not_invited:'Invitation à préparer',invited:'Invitation à activer',active:'Compte activé',historical_unlinked:'Ancien compte à récupérer',revoked:'Accès révoqué'};
   const access=n('p','Accès : '+(stateLabel[data.access?.status]||'Invitation à préparer'));access.setAttribute('role','status');account.append(access,actions);
   {
+   const addressCorrection=data.access?.addressChangeRequired===true;
    const historical=data.access?.status==='historical_unlinked';
-   const reset=historical||data.access?.status==='active';
+   const reset=!addressCorrection&&(historical||data.access?.status==='active');
    const renewal=data.access?.status==='invited',revoked=data.access?.status==='revoked';
-   const action=historical?'restore_historical_member':reset?'reset_member_password':'invite_member';
-   const inviteLabel=historical?'Récupérer l’ancien compte':reset?'Générer un lien de réinitialisation':
+   const action=addressCorrection?'reconcile_activated_email':historical?'restore_historical_member':reset?'reset_member_password':'invite_member';
+   const inviteLabel=addressCorrection?'Corriger l’adresse de connexion':historical?'Récupérer l’ancien compte':reset?'Générer un lien de réinitialisation':
     revoked?'Rétablir l’accès':renewal?'Renouveler le lien d’activation':'Générer le lien d’activation';
+   if(addressCorrection)account.append(n('p','Ancienne adresse de connexion : '+data.access.previousEmail+'. Nouvelle adresse : '+data.person.emailNormalized+'.'));
+   const needsEnrollment=addressCorrection||historical||!reset;
+   if(!data.celebrations.length&&needsEnrollment)account.append(n('p','Ajoutez d’abord une inscription à une célébration ci-dessous.'));
    const inviteError=n('p');inviteError.setAttribute('role','alert');
    const invite=b(inviteLabel,async()=>{
     const checked=await adminDialog(doc,{
-     title:historical?'Récupérer l’ancien compte':revoked?'Rétablir l’accès':'Vérification administrative',
-     message:historical?
+     title:addressCorrection?'Corriger l’adresse de connexion':historical?'Récupérer l’ancien compte':revoked?'Rétablir l’accès':'Vérification administrative',
+     message:addressCorrection?
+      'Confirmez par un moyen indépendant que les deux adresses appartiennent à cette même personne : '+data.access.previousEmail+' → '+data.person.emailNormalized+'. L’ancien mot de passe, les anciennes sessions et les liens seront désactivés. Les inscriptions restent identiques. La personne choisira un nouveau mot de passe sur la nouvelle adresse.':
+      historical?
       'Vérifiez par un autre moyen que la fiche et l’ancien compte appartiennent à la même personne. Son mot de passe ne changera que si elle utilise le lien de réinitialisation.':
       'Confirmez que vous avez vérifié l’identité de cette personne, au-delà de son adresse e-mail.'+
       (revoked?' Confirmez que cette personne doit retrouver son accès et vérifiez son adresse : '+data.person.emailNormalized+'.':
        renewal?' Vérifiez l’adresse destinataire : '+data.person.emailNormalized+'. Le nouveau lien annulera le précédent.':''),
-     fields:historical?[verificationField]:[],confirm:historical?'Rattacher et générer le lien':'Générer le lien'});
+     fields:historical||addressCorrection?[verificationField]:[],confirm:addressCorrection?'Corriger et générer le lien':historical?'Rattacher et générer le lien':'Générer le lien'});
     if(!checked)return;
     inviteError.textContent='';
     let share=null,alreadyActive=false;
     const completed=await run(async()=>{
      const response=await call({method:'POST',action,personId:id,verified:true,
       ...(historical||renewal||revoked?{expectedEmail:data.person.emailNormalized}:{}),
-      ...(revoked?{reactivate:true}:{}),
-      ...(historical?{verificationMethod:checked.method}:{})});
+      ...(revoked&&!addressCorrection?{reactivate:true}:{}),
+      ...(historical||addressCorrection?{verificationMethod:checked.method}:{}),
+      ...(addressCorrection?{expectedEmail:data.person.emailNormalized,previousEmail:data.access.previousEmail,
+       expectedRevision:data.person.revision,expectedStatus:data.access.status,expectedBindingUpdatedAt:data.access.updatedAt}:{})});
      const result=response.result??response;
      if(result.status==='active'&&!reset){alreadyActive=true;return;}
      if(!/^[a-f0-9]{64}$/.test(result.activationToken||'')||!result.email||!Number.isSafeInteger(result.validForHours)||result.validForHours<=0)throw Error('Lien indisponible');
@@ -343,6 +351,7 @@ export function mountMemberDirectoryAdmin(root,{transport,celebrations=[]}={}){
      current.querySelector('.m019-detail-group').append(invitationSharing(share));fitBoard();
     }
    });
+   invite.disabled=!data.celebrations.length&&needsEnrollment;
    actions.append(invite);account.append(inviteError);
   }
   if(data.access?.status==='active'||data.access?.status==='invited'){
