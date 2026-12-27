@@ -1,0 +1,26 @@
+name: Célébrations — test des onglets visiteurs
+on:
+  push:
+    branches: [feat/celebrations-stage-tabs-20261227]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci --ignore-scripts
+      - run: npm run test:reference
+      - run: node --test tests/test_m031_m4_compact_layout.mjs tests/test-celebration-page-order.mjs tests/test_m011b_private_content_integration.mjs tests/test-member_block_access.mjs tests/test_m012c_private_editor_publication.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.57.0
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p /tmp/visitor-tabs && TABS_SCREENSHOTS=/tmp/visitor-tabs node scripts/test-visitor-stage-tabs-browser.mjs
+      - run: node scripts/test-visitor-celebration-member-menu-browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visitor-tabs-preview
+          path: /tmp/visitor-tabs/*.png

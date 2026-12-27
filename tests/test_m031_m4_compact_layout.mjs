@@ -36,10 +36,12 @@ test('M031/4: compact settings and full-width canvas are scoped to official admi
  assert.match(M031_COMPACT_LAYOUT_CSS,/max-width:700px/);
  assert.match(M031_COMPACT_LAYOUT_CSS,/\.m031-site-link/);
 });
-test('M031/4: visitor days remain one row on desktop; touch gets original behavior',()=>{
+test('M031/4: visitor tabs use two desktop rows and readable responsive rows',()=>{
  assert.match(M031_VISITOR_NAV_STYLE,/@media\(min-width:1051px\)/);
- assert.match(M031_VISITOR_NAV_STYLE,/grid-auto-flow:column/);
- assert.match(M031_VISITOR_NAV_STYLE,/white-space:nowrap!important/);
+ assert.match(M031_VISITOR_NAV_STYLE,/flex-flow:row wrap/);
+ assert.match(M031_VISITOR_NAV_STYLE,/--stage-tab-desktop-columns/);
+ assert.match(M031_VISITOR_NAV_STYLE,/min-height:44px;white-space:normal/);
+ assert.match(TRIAL_SITE_CLIENT,/Math\.ceil\(nav\.childElementCount\/2\)/);
  assert.match(TRIAL_SITE_CLIENT,/pointerenter/);
  assert.match(TRIAL_SITE_CLIENT,/pointerleave/);
  assert.match(TRIAL_SITE_CLIENT,/\(hover:hover\) and \(pointer:fine\)/);

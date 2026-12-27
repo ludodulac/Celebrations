@@ -48,21 +48,29 @@ export const PUBLIC_LANGUAGE_STYLE=`
 img.public-language-flag{object-fit:contain}
 @media(max-width:600px){.site-menu-bar{gap:6px;flex-wrap:wrap}.public-language-selector{font-size:.86rem}.public-language-selector>summary{padding:8px}.public-language-options{max-width:90vw}}
 `;
-// M031/4 — Full-length celebration day labels on a SINGLE desktop row;
-// smaller screens retain the existing responsive grid.
+// Visitor stage navigation: two balanced desktop rows, and comfortable
+// wrapping rows on smaller screens. Only the already authorized tabs count.
 export const M031_VISITOR_NAV_STYLE=`
+nav.steps#stage-navigation{
+ --stage-tab-columns:2;
+ display:flex;flex-flow:row wrap;gap:6px;
+ max-width:1200px;width:100%;margin-inline:auto;padding:14px 12px
+}
+nav.steps#stage-navigation[hidden]{display:none!important}
+nav.steps#stage-navigation .stage-tab{
+ flex:1 1 calc(100% / var(--stage-tab-columns) - 6px);
+ min-width:0;min-height:44px;white-space:normal;
+ overflow-wrap:anywhere;word-break:normal;
+ padding:10px 8px;font-size:14px;line-height:1.3
+}
+@media(min-width:481px){nav.steps#stage-navigation{--stage-tab-columns:3}}
+@media(min-width:701px){nav.steps#stage-navigation{--stage-tab-columns:4}}
 @media(min-width:1051px){
  nav.steps#stage-navigation{
-  display:grid;grid-template-columns:none;grid-auto-flow:column;
-  grid-auto-columns:minmax(max-content,1fr);
-  gap:6px;max-width:none;width:100%;overflow-x:auto;overflow-y:hidden;
-  scrollbar-width:thin;padding:14px clamp(10px,1.6vw,28px)
+  --stage-tab-columns:var(--stage-tab-desktop-columns,1);
+  max-width:none;padding:14px clamp(10px,1.6vw,28px)
  }
- nav.steps#stage-navigation[hidden]{display:none!important}
- nav.steps#stage-navigation .stage-tab{
-  white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
-  padding:10px 8px;min-width:max-content;font-size:clamp(11px,.95vw,13px);line-height:1.25
- }
+ nav.steps#stage-navigation .stage-tab{font-size:13px}
 }
 `;
 // M033 — Only a published general homepage image becomes a full-window

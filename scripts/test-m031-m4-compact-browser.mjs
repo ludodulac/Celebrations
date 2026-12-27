@@ -75,14 +75,14 @@ try{
   await context.close();
  }
  const page=await browser.newPage({viewport:{width:1400,height:800}});
- await page.setContent('<style>'+M031_VISITOR_NAV_STYLE+'</style><nav class="steps" id="stage-navigation">'+
+ await page.setContent('<style>*{box-sizing:border-box}'+M031_VISITOR_NAV_STYLE+'</style><nav class="steps" id="stage-navigation" style="--stage-tab-desktop-columns:4">'+
   ['Accueil de la célébration','Préparation','Mercredi','Jeudi','Vendredi','Samedi','Dimanche','Après célébration'].map(t=>'<button class="stage-tab">'+t+'</button>').join('')+'</nav>');
  const boxes=await page.locator('#stage-navigation .stage-tab').evaluateAll(nodes=>nodes.map(n=>({
   x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y,
   whiteSpace:getComputedStyle(n).whiteSpace
  })));
- assert.equal(new Set(boxes.map(x=>Math.round(x.y))).size,1,'Eight day tabs should occupy one desktop row');
- assert.ok(boxes.every(b=>b.whiteSpace==='nowrap'));
+ assert.equal(new Set(boxes.map(x=>Math.round(x.y))).size,2,'Eight day tabs should occupy two desktop rows');
+ assert.ok(boxes.every(b=>b.whiteSpace==='normal'));
  await page.close();
- console.log('M031_M4_BROWSER_SMOKE_PASS admin_desktop_mobile=true settings=true rail=true popover=true visitor_one_row=true');
+ console.log('M031_M4_BROWSER_SMOKE_PASS admin_desktop_mobile=true settings=true rail=true popover=true visitor_two_rows=true');
 }finally{await browser.close()}
