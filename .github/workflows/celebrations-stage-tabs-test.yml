@@ -1,7 +1,7 @@
 name: Célébrations — test des onglets visiteurs
 on:
   push:
-    branches: [feat/celebrations-stage-tabs-20261227]
+    branches: [feat/celebrations-stage-tabs-20261227, feat/celebrations-stage-tabs-verified-20261227]
 permissions:
   contents: read
 jobs:

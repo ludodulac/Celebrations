@@ -4,8 +4,8 @@ import {handleTrialSite} from '../migration/cloudflare/editor-trial-site-page.mj
 
 const host='https://www.ronde-des-archanges-universelle.eu';
 const url=host+'/__editor/voir-le-site?celebration=102&page=accueil-celebration';
-const labels=['Accueil de la célébration','En accès libre','Programme','Préparation','Mercredi','Jeudi','Vendredi','Samedi','Après célébration : conférences et enseignements'];
-const stages=['accueil-celebration','extra-11111111-1111-4111-8111-111111111111','programme','preparation','mercredi','jeudi','vendredi','samedi','apres-celebration'];
+const labels=['Accueil de la célébration','Préparation','Mercredi','Jeudi','Vendredi','Samedi','Après célébration : conférences et enseignements','En accès libre','Programme'];
+const stages=['accueil-celebration','preparation','mercredi','jeudi','vendredi','samedi','apres-celebration','extra-11111111-1111-4111-8111-111111111111','extra-22222222-2222-4222-8222-222222222222'];
 const pages=labels.map((name,i)=>({id:stages[i]+'-102',name,group:'celebration',visibility:'published',blocks:[{id:'one',kind:'text',text:'CONTENU '+name}]}));
 const shared={pages:[]},drafts={'102':{pages}};
 const env={EDITOR_BUCKET:{async get(key){if(key!=='editor-trials/server-drafts-v1.json')return null;return {etag:'test',text:async()=>JSON.stringify({version:1,shared,drafts,plans:[],published:{shared,drafts,plans:[],celebrationVisibility:{'102':'published'}}})}}},
